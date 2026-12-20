@@ -28,6 +28,7 @@ import toast from 'react-hot-toast';
 import { useT } from "@/lib/i18n/useT";
 import { buildLoginUrl, getCurrentPath } from '@/utils/authRedirect';
 import { matchesContactAlias } from '@/utils/contactPreferences';
+import { isContactArchived } from '@/utils/contactArchive';
 import { parseImportFile, SUPPORTED_IMPORT_VERSION, type ContactsImportPreview } from '@/utils/contactsImport';
 import { buildSelectedContactExport } from '@/utils/selectedContactExport';
 import { downloadTextFile } from '@/utils/format';
@@ -75,7 +76,8 @@ export default function ContactsPage() {
     };
   }, [dispatch, isAuthenticated, router]);
 
-  const filteredContacts = contacts.filter((contact) => matchesContactAlias(contact, searchTerm));
+  const nonArchivedContacts = contacts.filter((contact) => !isContactArchived(contact));
+  const filteredContacts = nonArchivedContacts.filter((contact) => matchesContactAlias(contact, searchTerm));
 
   const handleCreateContact = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

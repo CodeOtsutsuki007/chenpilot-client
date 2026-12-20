@@ -36,7 +36,10 @@ const MEMO_MAX_LENGTH: Record<Exclude<ContactMemoType, 'none'>, number> = {
   hash: 64,
 };
 
+import { ParsedPaymentUri } from '@/utils/paymentUri';
+
 interface SendPaymentFormProps {
+  scannedData?: ParsedPaymentUri | null;
   /**
    * Submit the reviewed payment. Receives a fresh idempotency key so a retry of
    * the same logical payment cannot create a duplicate on-chain transfer.
@@ -53,16 +56,7 @@ interface SendPaymentFormProps {
   initialContactId?: string;
   isOnline?: boolean;
   isLoading?: boolean;
-  /** When false the form keeps the draft but blocks submission. Defaults to online. */
-  isOnline?: boolean;
   defaultTokenType?: TokenType;
-  /**
-   * The signed-in wallet address. When provided, the form warns the user if the
-   * recipient matches it. Advisory only — the backend is the authoritative check.
-   */
-  senderAddress?: string;
-  /** Optional contact id to preselect once contacts have loaded. */
-  initialContactId?: string;
 }
 
 
@@ -75,7 +69,27 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
   defaultTokenType = 'XLM',
   senderAddress,
   initialContactId,
+  scannedData,
 }) => {
+  useEffect(() => {
+    if (!scannedData) return;
+    if (scannedData.recipientAddress) {
+      setValue('recipientAddress', scannedData.recipientAddress);
+      trigger('recipientAddress');
+    }
+    if (scannedData.amount) {
+      setValue('amount', scannedData.amount);
+      trigger('amount');
+    }
+    if (scannedData.tokenType) {
+      setValue('tokenType', scannedData.tokenType as any);
+    }
+    if (scannedData.memo) {
+      setValue('memoType', scannedData.memoType || 'text');
+      setValue('memo', scannedData.memo);
+    }
+    toast.success('Payment details loaded from QR code');
+  }, [scannedData, setValue, trigger]);
   const language = getStoredLanguage() as Language;
   const tt = (path: string) => t(language, path);
   const tv = (message: string | undefined) => translateValidation(language, message);
@@ -216,7 +230,14 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
     setPaymentError(null);
     setAnnouncement({ text: 'Sending payment…', tone: 'polite' });
     try {
-
+      const result = await onSubmit(reviewPayment, idempotencyKey);
+      if (result) {
+        setPaymentResult(result);
+      }
+      toast.success('Payment sent successfully');
+      closeReview();
+    } catch (err: any) {
+      setPaymentError(err?.message || 'Failed to submit payment');
     } finally {
       setIsSubmitting(false);
     }
@@ -310,8 +331,12 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
             </label>
             <Input
               id="recipient-address"
-              {...register('recipientAddress', {
-
+              {...register('recipientAddress')}
+              placeholder="G..."
+              onChange={(e) => {
+                register('recipientAddress').onChange(e);
+                handleRecipientChange(e.target.value);
+              }}
             />
             {errors.recipientAddress && (
               <p
@@ -524,6 +549,7 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
                   <span className="text-xs text-gray-300 font-mono">Stellar Horizon / Testnet</span>
                 </dd>
               </div>
+            </dl>
 
             {paymentError && <p role="alert" className="text-sm text-red-300">{paymentError}</p>}
 

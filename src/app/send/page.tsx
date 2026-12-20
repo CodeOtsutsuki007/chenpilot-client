@@ -17,7 +17,10 @@ import { buildLoginUrl, getCurrentPath } from '@/utils/authRedirect';
 export default function SendPaymentPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialContactId = searchParams.get('contactId') ?? undefined;
+  const initialAddress = searchParams.get('address') ?? undefined;
+  const initialAmount = searchParams.get('amount') ?? undefined;
+  const initialAssetCode = searchParams.get('assetCode') ?? undefined;
+  const initialMemo = searchParams.get('memo') ?? undefined;
   const dispatch = useAppDispatch();
   const { isAuthenticated, user } = useAppSelector((state) => state.auth);
   const { list: contacts, isLoading: contactsLoading } = useAppSelector(
@@ -100,9 +103,7 @@ export default function SendPaymentPage() {
               contacts={contacts}
               isLoading={contactsLoading}
               isOnline={isOnline}
-              initialContactId={initialContactId}
-              // Pass the sender's address so the form can warn about
-              // accidental self-transfers.  This is a UX guard only.
+              initialContactId={undefined}
               senderAddress={user?.address}
             />
           </div>

@@ -3,6 +3,7 @@ import { Contact, ContactsState, CreateContactRequest, UpdateContactRequest } fr
 import apiService from '@/services/api';
 import { PAGINATION } from '@/constants';
 import { normalizeContactAddress } from '@/utils/validation';
+import { isContactArchived } from '@/utils/contactArchive';
 
 export const paginateContacts = (
   contacts: Contact[],
@@ -16,10 +17,11 @@ export const hasContactAddressChanged = (savedAddress: string, proposedAddress: 
   proposedAddress.trim() !== savedAddress;
 
 export const filterContacts = (contacts: Contact[], searchTerm: string): Contact[] => {
+  const activeContacts = contacts.filter((contact) => !isContactArchived(contact));
   const normalizedTerm = searchTerm.trim().toLowerCase();
-  if (!normalizedTerm) return contacts;
+  if (!normalizedTerm) return activeContacts;
 
-  return contacts.filter((contact) =>
+  return activeContacts.filter((contact) =>
     contact.name.toLowerCase().includes(normalizedTerm) ||
     contact.address.toLowerCase().includes(normalizedTerm) ||
     (contact.note ?? '').toLowerCase().includes(normalizedTerm)
