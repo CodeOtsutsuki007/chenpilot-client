@@ -153,7 +153,7 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
   const hasPaymentDraft = Boolean(watchedRecipient?.trim() || watchedAmount);
   const selectionSummary = `${watchedAmount || 'No amount'} ${watchedToken || defaultTokenType} payment to ${watchedRecipient || 'no recipient'}`;
 
-  useEffect(() => {
+useEffect(() => {
     if (!isOnline) {
       wasOfflineRef.current = true;
       return;
@@ -163,6 +163,8 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
     }
     wasOfflineRef.current = false;
   }, [isOnline, hasPaymentDraft]);
+
+
 
   const applyContactSelection = (contact: ContactSelection) => {
     setSelectedContact(contact);
@@ -180,7 +182,6 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
       setValue('memoType', 'none');
     }
   };
-
   // Preselect contact when initialContactId is provided and contacts are loaded
   useEffect(() => {
     if (!initialContactId || contacts.length === 0 || selectedContact) return;
@@ -287,6 +288,9 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
     setQuoteNetwork(network);
     setQuoteSecondsRemaining(5 * 60);
     setContextChanged(false);
+      return;
+    }
+    setReviewPayment(sanitizePaymentData(data));
     setIdempotencyKey(createPaymentIdempotencyKey());
     setPaymentError(null);
     setPaymentPhase('review');
@@ -904,9 +908,12 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
               <Button type="button" variant="ghost" onClick={closeReview} disabled={isBusy}>
                 Return to edit
               </Button>
-              <Button type="button" onClick={confirmPayment} disabled={isSubmitting || contextChanged || quoteSecondsRemaining === 0}>
-                {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle className="mr-2 h-4 w-4" aria-hidden="true" />}
-
+              <Button
+                type="button"
+                onClick={() => void confirmPayment()}
+                disabled={isBusy || !reviewPayment.fee || !reviewPayment.feeSource}
+              >
+                {isBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : null}
                 Confirm and send
               </Button>
             </div>
