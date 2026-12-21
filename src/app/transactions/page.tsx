@@ -51,6 +51,7 @@ export default function TransactionsPage() {
     status: 'all',
     startDate: '',
     endDate: '',
+    accountAddress: 'all',
   });
 
   const publicKey = status?.publicKey ?? null;
@@ -115,12 +116,24 @@ export default function TransactionsPage() {
       status: 'all',
       startDate: '',
       endDate: '',
+      accountAddress: 'all',
     });
     dispatch(clearTransactionFilters());
     setCurrentPage(1);
   };
 
   const filteredTransactions = transactions.transactions.filter((tx) => {
+    if (filters.accountAddress !== 'all') {
+      const account = filters.accountAddress.toUpperCase();
+      const source = tx.source_account?.toUpperCase();
+      const operationsMatch = tx.operations.some((operation) =>
+        operation.source_account?.toUpperCase() === account ||
+        operation.from?.toUpperCase() === account ||
+        operation.to?.toUpperCase() === account,
+      );
+      if (source !== account && !operationsMatch) return false;
+    }
+
     if (filters.status !== 'all') {
       const txStatus = tx.status || (tx.successful ? 'success' : 'failed');
       if (txStatus !== filters.status) return false;
@@ -129,6 +142,11 @@ export default function TransactionsPage() {
     if (filters.type !== 'all' && tx.operations.length > 0) {
       const mainOpType = tx.operations[0].type;
       if (mainOpType !== filters.type) return false;
+    }
+
+    if (filters.direction !== 'all') {
+      const txDirection = tx.direction || 'unknown';
+      if (txDirection !== filters.direction) return false;
     }
 
     if (filters.asset !== 'all' && tx.operations.length > 0) {
@@ -152,6 +170,56 @@ export default function TransactionsPage() {
     return true;
   });
 
+  const transactionSummary = filteredTransactions.reduce((summary, tx) => {
+    const status = tx.status || (tx.successful ? 'success' : 'failed');
+    summary.counts[status] = (summary.counts[status] ?? 0) + 1;
+    tx.operations.forEach((operation) => {
+      if (!operation.amount) return;
+      const asset = operation.asset || operation.asset_code || 'XLM';
+      const amount = Number(operation.amount);
+      if (!Number.isFinite(amount)) return;
+      summary.assets[asset] = (summary.assets[asset] ?? 0) + amount;
+    });
+    return summary;
+  }, {
+    counts: {} as Record<string, number>,
+    assets: {} as Record<string, number>,
+  });
+
+  if (transactions.isLoading) {
+
+  const handleLoadOlder = useCallback(() => {
+    if (!publicKey || !transactions.nextCursor) {
+      return;
+    }
+    void dispatch(
+      getOlderTransactionHistory({
+        publicKey,
+        cursor: transactions.nextCursor,
+      }, {
+        signal: requestsControllerRef.current?.signal,
+      }),
+    );
+  }, [dispatch, publicKey, transactions.nextCursor]);
+
+  const filtered = useMemo(
+    () => filterTransactionsByHash(transactions.transactions, searchQuery) as StellarTransaction[],
+    [transactions.transactions, searchQuery],
+  );
+
+  const getStatusColor = (successful: boolean) =>
+    successful ? "text-green-600" : "text-red-600";
+
+  const getOperationType = (type: string) => {
+    switch (type) {
+      case "create_account": return "Funding";
+      case "payment":        return "Payment";
+      case "trust":          return "Trust";
+      default:               return type.replace("_", " ").toUpperCase();
+    }
+  };
+
+  // Initial load only. A background refresh keeps the existing history visible.
   if (transactions.isLoading && !hasHistory) {
     return (
       <div className="container mx-auto px-4 py-8">
@@ -188,6 +256,34 @@ export default function TransactionsPage() {
 
   return (
     <div className="container mx-auto px-4 py-8">
+
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-2xl font-bold">Transaction History</h1>
+        {status?.publicKey && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => dispatch(getTransactionHistory(status.publicKey))}
+            className="inline-flex items-center gap-2"
+          >
+            <RefreshCw aria-hidden="true" className="h-4 w-4" />
+            Refresh
+          </Button>
+        )}
+      </div>
+
+      <div className="mb-6">
+        <TransactionFilters
+          filters={filters}
+          activeAccountAddress={status?.publicKey ?? status?.address ?? null}
+          onFilterChange={handleFilterChange}
+          onClearFilters={handleClearFilters}
+        />
+      </div>
+
+      {filteredTransactions.length === 0 && transactions.transactions.length === 0 ? (
+
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Transaction History</h1>
@@ -215,6 +311,30 @@ export default function TransactionsPage() {
         </Button>
       </div>
 
+      <Card className="mb-4">
+        <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Account summary</h2>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          {filters.accountAddress === 'all'
+            ? 'All wallet accounts'
+            : `Wallet account ${filters.accountAddress.slice(0, 8)}…`} · Selected period
+        </p>
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div><p className="text-xs text-gray-500">Transactions</p><p className="font-semibold text-gray-900 dark:text-white">{filteredTransactions.length}</p></div>
+          <div><p className="text-xs text-gray-500">Success</p><p className="font-semibold text-emerald-600">{transactionSummary.counts.success ?? 0}</p></div>
+          <div><p className="text-xs text-gray-500">Pending</p><p className="font-semibold text-amber-600">{transactionSummary.counts.pending ?? 0}</p></div>
+          <div><p className="text-xs text-gray-500">Failed</p><p className="font-semibold text-red-600">{transactionSummary.counts.failed ?? 0}</p></div>
+        </div>
+        {Object.keys(transactionSummary.assets).length > 0 && (
+          <p className="mt-3 text-[11px] text-gray-500 dark:text-gray-400">Operation amount totals, kept separate by asset:</p>
+          <div className="mt-2 flex flex-wrap gap-2" aria-label="Asset totals">
+            {Object.entries(transactionSummary.assets).map(([asset, amount]) => (
+              <span key={asset} className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-700 dark:text-gray-300">
+                {amount.toLocaleString()} {asset}
+              </span>
+            ))}
+          </div>
+        )}
+      </Card>
       <div className="mb-6">
         <TransactionFilters
           filters={filters}

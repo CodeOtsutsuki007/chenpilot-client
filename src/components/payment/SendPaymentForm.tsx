@@ -47,6 +47,8 @@ function normalizeAddress(address?: string | null): string {
 }
 
 /** Max lengths mirror the Stellar memo limits enforced by the schema. */
+type PaymentPhase = 'editing' | 'review';
+
 const MEMO_MAX_LENGTH: Record<Exclude<ContactMemoType, 'none'>, number> = {
   text: 28,
   id: 20,
@@ -115,6 +117,12 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
   // Offline draft retention: set when a submission could not reach the service,
   // or when connectivity returns while a draft is still filled in.
   const [retryAvailable, setRetryAvailable] = useState(false);
+  const [quoteExpiresAt, setQuoteExpiresAt] = useState<string | null>(null);
+  const [quoteCreatedAt, setQuoteCreatedAt] = useState<string | null>(null);
+  const [quoteAccount, setQuoteAccount] = useState<string | null>(null);
+  const [quoteNetwork, setQuoteNetwork] = useState<string | null>(null);
+  const [quoteSecondsRemaining, setQuoteSecondsRemaining] = useState(0);
+  const [contextChanged, setContextChanged] = useState(false);
   const wasOfflineRef = useRef(false);
 
   const {
@@ -139,9 +147,11 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
   const watchedToken = watch('tokenType');
   const watchedMemoType = watch('memoType');
   const watchedMemo = watch('memo');
+  const memoTypeRegistration = register('memoType');
   const watchedRecipient = watch('recipientAddress');
   const watchedAmount = watch('amount');
   const hasPaymentDraft = Boolean(watchedRecipient?.trim() || watchedAmount);
+  const selectionSummary = `${watchedAmount || 'No amount'} ${watchedToken || defaultTokenType} payment to ${watchedRecipient || 'no recipient'}`;
 
 useEffect(() => {
     if (!isOnline) {
@@ -216,6 +226,12 @@ useEffect(() => {
     setSelfTransferAcknowledged(false);
   };
 
+  const handleMemoTypeChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+    const nextType = event.target.value as SendPaymentRequest['memoType'];
+    setValue('memoType', nextType);
+    if (nextType === 'none') setValue('memo', '');
+  };
+
   const handleMemoTypeChange = (value: string) => {
     if (value === 'none') {
       setValue('memo', '');
@@ -254,6 +270,24 @@ useEffect(() => {
     // acknowledging. This is a UX safeguard only — the backend is the
     // authoritative check.
     if (isSelfTransfer && !selfTransferAcknowledged) {
+
+      return;
+    }
+
+    const sanitizedData: SendPaymentRequest = {
+      ...data,
+      memo: data.memoType === 'none' ? undefined : data.memo?.trim() || undefined,
+    };
+    const now = new Date();
+    const network = getStellarNetwork();
+    const account = senderAddress?.trim() || null;
+    setReviewPayment(sanitizedData);
+    setQuoteCreatedAt(now.toISOString());
+    setQuoteExpiresAt(new Date(now.getTime() + 5 * 60 * 1000).toISOString());
+    setQuoteAccount(account);
+    setQuoteNetwork(network);
+    setQuoteSecondsRemaining(5 * 60);
+    setContextChanged(false);
       return;
     }
     setReviewPayment(sanitizePaymentData(data));
@@ -267,8 +301,44 @@ useEffect(() => {
     setPaymentPhase('editing');
     setReviewPayment(null);
     setIdempotencyKey(null);
+    setQuoteExpiresAt(null);
+    setQuoteCreatedAt(null);
+    setQuoteAccount(null);
+    setQuoteNetwork(null);
+    setContextChanged(false);
   };
 
+  useEffect(() => {
+    if (paymentPhase !== 'review' || !quoteExpiresAt) return;
+    const updateQuote = () => {
+      const remaining = Math.max(0, Math.ceil((Date.parse(quoteExpiresAt) - Date.now()) / 1000));
+      setQuoteSecondsRemaining(remaining);
+    };
+    updateQuote();
+    const timer = window.setInterval(updateQuote, 1000);
+    return () => window.clearInterval(timer);
+  }, [paymentPhase, quoteExpiresAt]);
+
+  useEffect(() => {
+    if (paymentPhase !== 'review') return;
+    const changed =
+      (quoteNetwork !== null && quoteNetwork !== getStellarNetwork()) ||
+      (quoteAccount === null
+        ? Boolean(senderAddress?.trim())
+        : normalizeAddress(quoteAccount) !== normalizeAddress(senderAddress));
+    setContextChanged(changed);
+  }, [paymentPhase, quoteNetwork, quoteAccount, senderAddress]);
+
+  const confirmPayment = async () => {
+    if (!reviewPayment || !idempotencyKey) return;
+    if (quoteExpiresAt && Date.parse(quoteExpiresAt) <= Date.now()) {
+      setPaymentError('This payment quote has expired. Return to edit and create a fresh review.');
+      return;
+    }
+    if (contextChanged) {
+      setPaymentError('The network or wallet account changed. Return to edit and review the payment again.');
+      return;
+    }
   const applySubmissionResult = (result: PaymentSubmissionResult | void) => {
     if (!result) {
       // Legacy callers resolve void; treat a resolved submission as confirmed by the caller.
@@ -299,6 +369,18 @@ useEffect(() => {
     setStatusCheckMessage(null);
     setAnnouncement({ text: 'Sending payment…', tone: 'polite' });
     try {
+      const result = await onSubmit(reviewPayment, idempotencyKey);
+      if (result && isPaymentOutcomeUnknown(result.status)) {
+        setStatusCheckMessage('Submission outcome is uncertain. Check status before retrying.');
+        setRetryAvailable(true);
+      } else {
+        setPaymentResult(result ?? null);
+        setPaymentPhase('editing');
+        setReviewPayment(null);
+        setIdempotencyKey(null);
+      }
+    } catch (error: unknown) {
+      setPaymentError(error instanceof Error ? error.message : 'Payment could not be submitted.');
       const result = await onSubmit(payment, key);
       applySubmissionResult(result);
     } catch (error: unknown) {
@@ -799,7 +881,24 @@ useEffect(() => {
                   <span className="text-xs text-gray-300 font-mono">Stellar Horizon / Testnet</span>
                 </dd>
               </div>
+              <div>
+                <dt className="text-gray-400">Payment quote validity</dt>
+                <dd className="mt-1 text-gray-100">
+                  {quoteCreatedAt && quoteExpiresAt
+                    ? `Created ${new Date(quoteCreatedAt).toLocaleTimeString()} · expires ${new Date(quoteExpiresAt).toLocaleTimeString()}`
+                    : 'Validity unavailable'}
+                </dd>
+                <dd className={`mt-1 text-xs ${quoteSecondsRemaining <= 60 ? 'text-amber-300' : 'text-gray-400'}`}>
+                  {quoteSecondsRemaining > 0 ? `Expires in ${Math.floor(quoteSecondsRemaining / 60)}:${String(quoteSecondsRemaining % 60).padStart(2, '0')}` : 'Quote expired'}
+                </dd>
+              </div>
+            </dl>
 
+            {contextChanged && (
+              <p role="alert" className="text-sm text-amber-300">
+                The network or wallet account changed. Return to edit and review the payment again.
+              </p>
+            )}
             {paymentError && <p role="alert" className="text-sm text-red-300">{paymentError}</p>}
 
             {!reviewPayment.fee || !reviewPayment.feeSource ? (

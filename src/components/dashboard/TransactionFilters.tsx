@@ -7,12 +7,14 @@ import { X } from 'lucide-react';
 
 interface TransactionFiltersProps {
   filters: TransactionFilters;
+  activeAccountAddress?: string | null;
   onFilterChange: (filters: Partial<TransactionFilters>) => void;
   onClearFilters: () => void;
 }
 
 export default function TransactionFilterComponent({
   filters,
+  activeAccountAddress,
   onFilterChange,
   onClearFilters,
 }: TransactionFiltersProps) {
@@ -22,7 +24,8 @@ export default function TransactionFilterComponent({
     filters.direction !== 'all' ||
     filters.status !== 'all' ||
     filters.startDate !== '' ||
-    filters.endDate !== '';
+    filters.endDate !== '' ||
+    filters.accountAddress !== 'all';
 
   return (
     <Card className="p-4 space-y-4">
@@ -39,7 +42,21 @@ export default function TransactionFilterComponent({
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-7 gap-3">
+        {activeAccountAddress && (
+          <div className="flex flex-col space-y-1">
+            <label className="text-xs font-medium text-gray-400">Wallet account</label>
+            <select
+              aria-label="Wallet account"
+              value={filters.accountAddress}
+              onChange={(event) => onFilterChange({ accountAddress: event.target.value })}
+              className="px-2 py-1.5 bg-gray-900 border border-gray-700 rounded text-xs text-white hover:border-gray-500 transition-colors focus:outline-none focus:border-blue-500"
+            >
+              <option value="all">All wallet accounts</option>
+              <option value={activeAccountAddress}>Active: {activeAccountAddress.slice(0, 8)}…</option>
+            </select>
+          </div>
+        )}
         {/* Type Filter */}
         <div className="flex flex-col space-y-1">
           <label className="text-xs font-medium text-gray-400">Type</label>
