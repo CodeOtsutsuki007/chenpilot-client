@@ -86,6 +86,8 @@ These are all the keys the client reads or writes. The source of truth is `STORA
 | `user_data` | localStorage | `store/slices/authSlice.ts` | Until logout or refresh failure | ✅ | Personal | Minimized profile: id, name, email, account flags. **No wallet address or public key** (see below) |
 | `session_expiration` | localStorage | `services/sessionService.ts` | Until logout or session end | ✅ | Personal | Expiry timestamp for cross-tab session sync |
 | `trusted_session_labels` | localStorage | `utils/sessionLabels.ts` | Until logout or label removal | ✅ | Personal | User-defined labels keyed by server session id; no additional device metadata |
+| `linked_wallet_accounts` | localStorage | `utils/walletAccounts.ts` | Until logout or account removal | ✅ | Personal | Locally linked Stellar account addresses, labels, and capability snapshots |
+| `active_wallet_account_id` | localStorage | `utils/walletAccounts.ts` | Until logout or active account switch | ✅ | Personal | Id of the locally active linked wallet account |
 | `refresh_token` | localStorage | `services/api.ts` | Legacy: never written, only removed | ✅ | Credential | Refresh tokens are HTTP-only cookies |
 | `chat_history` | localStorage | `store/slices/chatSlice.ts` | Until logout or chat deletion | ✅ | Personal | Messages per conversation; prompts can include wallet addresses and amounts |
 | `chat_last_synced_at` | localStorage | `store/slices/chatSlice.ts` | Until logout | ✅ | Personal | Time live chat data was last received (#289) |
