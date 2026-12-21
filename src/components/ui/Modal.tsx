@@ -65,8 +65,9 @@ export const Modal: React.FC<ModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
 
+    const currentModalId = modalIdRef.current;
     pushFocus();
-    openModalStack.push(modalIdRef.current);
+    openModalStack.push(currentModalId);
 
     // Focus first focusable element inside modal, or the container itself
     const focusableElements = getFocusableElements();
@@ -77,11 +78,10 @@ export const Modal: React.FC<ModalProps> = ({
     }
 
     return () => {
-      const index = openModalStack.lastIndexOf(modalIdRef.current);
+      const index = openModalStack.lastIndexOf(currentModalId);
       if (index !== -1) openModalStack.splice(index, 1);
       popFocus();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   // Document-level Escape: covers keystrokes dispatched outside the dialog
