@@ -100,6 +100,91 @@ describe('TransactionTable locale-aware formatting', () => {
     expect(screen.queryByText(/May 15, 2026/)).not.toBeInTheDocument();
   });
 
+  it('groups transactions under one localized heading per UTC calendar day', () => {
+    const multipleDays = [
+      transactions[0],
+      {
+        ...transactions[0],
+        id: 'tx-2',
+        hash: 'G' + 'B'.repeat(55),
+        created_at: '2026-05-15T09:00:00Z',
+      },
+      {
+        ...transactions[0],
+        id: 'tx-3',
+        hash: 'G' + 'C'.repeat(55),
+        created_at: '2026-05-14T23:50:00Z',
+      },
+    ];
+
+    render(
+      <TransactionTable
+        {...baseProps}
+        transactions={multipleDays}
+        totalCount={multipleDays.length}
+      />,
+    );
+
+    const headings = screen.getAllByTestId('transaction-date-group');
+    expect(headings).toHaveLength(2);
+    expect(headings[0]).toHaveTextContent('Friday, May 15, 2026');
+    expect(headings[1]).toHaveTextContent('Thursday, May 14, 2026');
+  });
+
+  it('uses the selected date locale for group headings', () => {
+    appState.language = 'fr';
+    render(<TransactionTable {...baseProps} />);
+
+    expect(screen.getByTestId('transaction-date-group')).toHaveTextContent(
+      'vendredi 15 mai 2026',
+    );
+  });
+
+  it('uses the supplied timezone consistently when determining calendar days', () => {
+    const nearMidnight = [
+      { ...transactions[0], id: 'tx-utc-1', created_at: '2026-05-15T00:30:00Z' },
+      {
+        ...transactions[0],
+        id: 'tx-utc-2',
+        hash: 'G' + 'D'.repeat(55),
+        created_at: '2026-05-14T23:30:00Z',
+      },
+    ];
+
+    render(
+      <TransactionTable
+        {...baseProps}
+        transactions={nearMidnight}
+        totalCount={nearMidnight.length}
+        timeZone="America/Los_Angeles"
+      />,
+    );
+
+    const headings = screen.getAllByTestId('transaction-date-group');
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent('Thursday, May 14, 2026');
+  });
+
+  it('keeps transactions with invalid timestamps visible in a safe fallback group', () => {
+    const invalidTimestamp = {
+      ...transactions[0],
+      id: 'tx-invalid-date',
+      created_at: 'not-a-date',
+    };
+
+    render(
+      <TransactionTable
+        {...baseProps}
+        transactions={[invalidTimestamp]}
+      />,
+    );
+
+    expect(screen.getByTestId('transaction-date-group')).toHaveTextContent(
+      'Date unavailable',
+    );
+    expect(screen.getByText('-')).toBeInTheDocument();
+  });
+
   it('preserves pagination display and callbacks', () => {
     render(<TransactionTable {...baseProps} totalCount={25} pageSize={10} />);
 

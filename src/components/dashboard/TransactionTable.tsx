@@ -15,6 +15,8 @@ import {
   formatTokenAmount,
   formatTransactionAmount as formatLocaleAmount,
   formatTransactionDate,
+  formatTransactionDateGroupHeading,
+  getTransactionCalendarDateKey,
   formatTransactionFee,
   ASSET_PRECISION,
   FormatAmountOptions,
@@ -50,6 +52,8 @@ export interface TransactionTableProps {
   locale?: string;
   activeAccountAddress?: string;
   accountAddress?: string;
+  /** Timezone used to define calendar-day groups; defaults to the app's UTC policy. */
+  timeZone?: string;
 }
 
 const OPERATION_TYPE_LABELS: Record<StellarOperationType, string> = {
@@ -427,6 +431,7 @@ export default function TransactionTable({
   locale,
   activeAccountAddress,
   accountAddress,
+  timeZone,
 }: TransactionTableProps) {
   const [selectedTransaction, setSelectedTransaction] = useState<StellarTransaction | null>(null);
   const selectedRowRef = useRef<HTMLTableRowElement | null>(null);
@@ -440,6 +445,34 @@ export default function TransactionTable({
     reduxLanguage = undefined;
   }
   const currentLanguage = language || reduxLanguage || 'en';
+  const resolvedTimeZone = timeZone || 'UTC';
+
+  // Horizon returns transactions newest-first. Keep that order and insert a
+  // single heading whenever the UTC (or explicitly supplied) calendar day changes.
+  const transactionGroups: Array<{
+    key: string | null;
+    label: string;
+    transactions: StellarTransaction[];
+  }> = [];
+
+  for (const transaction of transactions) {
+    const key = getTransactionCalendarDateKey(transaction.created_at, resolvedTimeZone);
+    const currentGroup = transactionGroups[transactionGroups.length - 1];
+
+    if (!currentGroup || currentGroup.key !== key) {
+      transactionGroups.push({
+        key,
+        label: formatTransactionDateGroupHeading(transaction.created_at, {
+          language: currentLanguage,
+          locale,
+          timeZone: resolvedTimeZone,
+        }),
+        transactions: [transaction],
+      });
+    } else {
+      currentGroup.transactions.push(transaction);
+    }
+  }
 
   const storeState = reduxContext?.store?.getState?.() as
     | {
@@ -657,7 +690,14 @@ export default function TransactionTable({
             </thead>
 
             <tbody>
-              {transactions.map((tx) => {
+              {transactionGroups.map((group, groupIndex) => (
+                <React.Fragment key={`${group.key ?? 'unknown'}-${groupIndex}`}>
+                  <tr data-testid="transaction-date-group" className="border-b border-gray-800 bg-gray-900/40">
+                    <th scope="rowgroup" colSpan={8} className="px-4 py-2 text-left text-xs font-semibold tracking-wide text-gray-300">
+                      {group.label}
+                    </th>
+                  </tr>
+                  {group.transactions.map((tx) => {
                 const direction = getTransactionDirection(
                   tx,
                   resolvedActiveAddress
@@ -834,6 +874,7 @@ export default function TransactionTable({
                         {formatTransactionDate(tx.created_at, {
                           language: currentLanguage,
                           locale,
+                          timeZone: resolvedTimeZone,
                         })}
                       </span>
                     </td>
@@ -857,6 +898,8 @@ export default function TransactionTable({
                   </tr>
                 );
               })}
+                </React.Fragment>
+              ))}
             </tbody>
           </table>
         </div>

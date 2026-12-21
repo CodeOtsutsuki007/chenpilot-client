@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
 import TransactionDetailsDrawer, { formatOperationType, renderOperationDetails } from "../TransactionDetailsDrawer";
 import type { StellarTransaction } from "@/types";
@@ -52,6 +52,30 @@ describe("TransactionDetailsDrawer operation expansion", () => {
     const unknownMeta = formatOperationType("future_stellar_op");
     expect(unknownMeta.isSupported).toBe(false);
     expect(unknownMeta.label).toContain("Unknown Type");
+  });
+
+  it("lets users preview a receipt and opt in to sensitive fields", () => {
+    render(
+      <TransactionDetailsDrawer
+        transaction={mockTransaction}
+        onClose={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Create shareable receipt/i }));
+
+    const preview = screen.getByLabelText("Receipt preview");
+    expect(preview).toHaveTextContent("Status: Success");
+    expect(preview).toHaveTextContent("Amount: 50.0000000 XLM");
+    expect(preview).not.toHaveTextContent("abc123hash");
+    expect(preview).not.toHaveTextContent("Test payment transaction");
+    expect(preview).not.toHaveTextContent("GCDE...");
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /Memo/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Transaction hash/ }));
+
+    expect(preview).toHaveTextContent("Memo: Test payment transaction");
+    expect(preview).toHaveTextContent("Transaction hash: abc123hash");
   });
 
   it("renders detailed operation properties for various types", () => {

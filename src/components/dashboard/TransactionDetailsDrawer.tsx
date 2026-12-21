@@ -1,13 +1,19 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
-import { ExternalLink, X } from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { ExternalLink, Share2, X } from "lucide-react";
 import toast from "react-hot-toast";
 import type { StellarTransaction, StellarOperation } from "@/types";
 import { getStellarNetwork } from "@/config/stellarNetwork";
 import { formatTransactionFee } from "@/utils/format";
 import { Button } from "@/components/ui/Button";
 import { LtrText } from "@/components/ui/LtrText";
+import {
+  buildTransactionReceipt,
+  DEFAULT_RECEIPT_FIELDS,
+  RECEIPT_FIELD_OPTIONS,
+  type TransactionReceiptField,
+} from "@/utils/transactionReceipt";
 
 export function formatOperationType(type: string): { label: string; isSupported: boolean } {
   const normalized = type.replace(/_/g, " ").trim();
@@ -240,6 +246,10 @@ export default function TransactionDetailsDrawer({
   returnFocusRef,
 }: TransactionDetailsDrawerProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const [showReceiptOptions, setShowReceiptOptions] = useState(false);
+  const [selectedReceiptFields, setSelectedReceiptFields] = useState<TransactionReceiptField[]>(
+    DEFAULT_RECEIPT_FIELDS,
+  );
 
   useEffect(() => {
     closeButtonRef.current?.focus();
@@ -257,6 +267,41 @@ export default function TransactionDetailsDrawer({
     } catch {
       toast.error("Could not copy transaction hash");
     }
+  };
+
+  const receiptText = buildTransactionReceipt(transaction, selectedReceiptFields);
+
+  const copyReceipt = async () => {
+    try {
+      await navigator.clipboard.writeText(receiptText);
+      toast.success("Receipt copied. Review it before sharing.");
+    } catch {
+      toast.error("Could not copy the receipt");
+    }
+  };
+
+  const shareReceipt = async () => {
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: "ChenPilot transaction receipt",
+          text: receiptText,
+        });
+        toast.success("Receipt shared");
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") return;
+      }
+    }
+
+    await copyReceipt();
+  };
+
+  const toggleReceiptField = (field: TransactionReceiptField, checked: boolean) => {
+    setSelectedReceiptFields((current) => {
+      if (!checked) return current.filter((value) => value !== field);
+      return current.includes(field) ? current : [...current, field];
+    });
   };
 
   return (
@@ -347,6 +392,16 @@ export default function TransactionDetailsDrawer({
           <Button type="button" variant="secondary" onClick={copyHash}>
             Copy hash
           </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setShowReceiptOptions((open) => !open)}
+            aria-expanded={showReceiptOptions}
+            aria-controls="transaction-receipt-options"
+          >
+            <Share2 aria-hidden="true" className="mr-2 h-4 w-4" />
+            {showReceiptOptions ? "Hide receipt options" : "Create shareable receipt"}
+          </Button>
           <a
             href={getTransactionExplorerUrl(transaction.hash)}
             target="_blank"
@@ -357,6 +412,56 @@ export default function TransactionDetailsDrawer({
             <ExternalLink aria-hidden="true" className="h-4 w-4" />
           </a>
         </div>
+
+        {showReceiptOptions && (
+          <section
+            id="transaction-receipt-options"
+            aria-label="Shareable transaction receipt"
+            className="mt-6 rounded-xl border border-gray-700 bg-gray-900/60 p-4"
+          >
+            <h3 className="text-sm font-semibold">Create a shareable receipt</h3>
+            <p className="mt-1 text-xs text-gray-400">
+              Choose exactly which transaction details to include. Optional sensitive details are off by default.
+            </p>
+
+            <fieldset className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <legend className="mb-2 text-xs font-semibold text-gray-300">Details to include</legend>
+              {RECEIPT_FIELD_OPTIONS.map((field) => (
+                <label key={field.id} className="flex min-w-0 items-center gap-2 text-xs text-gray-200">
+                  <input
+                    type="checkbox"
+                    checked={selectedReceiptFields.includes(field.id)}
+                    onChange={(event) => toggleReceiptField(field.id, event.target.checked)}
+                    className="h-4 w-4 rounded border-gray-600 bg-gray-800 text-blue-500 focus:ring-blue-500"
+                  />
+                  <span>{field.label}</span>
+                  {field.privacySensitive && (
+                    <span className="text-[10px] text-amber-300">Optional</span>
+                  )}
+                </label>
+              ))}
+            </fieldset>
+
+            <div className="mt-4">
+              <h4 className="text-xs font-semibold text-gray-300">Receipt preview</h4>
+              <pre aria-label="Receipt preview" className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-950 p-3 text-xs text-gray-200">
+                {receiptText}
+              </pre>
+            </div>
+
+            <p className="mt-3 text-[11px] text-gray-400">
+              The receipt is generated on this device. Signing secrets, private keys, signatures and raw signing payloads are never included.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button type="button" variant="secondary" onClick={copyReceipt} disabled={selectedReceiptFields.length === 0}>
+                Copy receipt
+              </Button>
+              <Button type="button" onClick={shareReceipt} disabled={selectedReceiptFields.length === 0}>
+                Share receipt
+              </Button>
+            </div>
+          </section>
+        )}
       </section>
     </div>
   );
