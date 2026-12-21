@@ -42,6 +42,10 @@ All domain modules share a single configured `ApiClient` instance (`src/services
 
 	Not all methods use this envelope: login/register have dedicated response types, balance has its own shape, and agent responses use `result`.
 
+## Payment Memos and Requirements
+
+When submitting payments (`POST /payments` or equivalent wallet transfer endpoints), destinations may specify memo requirements (`text`, `id`, or `hash`). The frontend distinguishes optional user notes from mandatory destination memos, validating format constraints (max lengths: text 28 chars, id 20 digits, hash 64 hex chars) and incorporating memo type and requirements into the final transaction review and request payload.
+
 ## Error Handling And User Messages
 
 - Axios HTTP failures normally reject with an Axios error; the client does not normalize every backend error body into `ApiError`. `ApiError.status` is a number, not a closed set of application error codes. The backend error envelope beyond that type is not specified here.
@@ -677,7 +681,10 @@ The admin audit screen (`/admin/audit`) is a privileged management surface for r
 - **Client-Side Role Checks Are Never Authorization:**
   Client-side state (such as `user.role` or Redux auth state) is advisory and used exclusively for UI feedback (e.g. navigation labels, role indicators). The backend authorization middleware is the sole authoritative gate. The frontend must always coordinate with the backend authorization contract by requesting `/audit` and evaluating server status codes. A client-side claim of admin status must never bypass server-side authorization.
 
-### Endpoints
+### Memo Requirements
+Destinations may specify whether a memo is strictly required or optional.
+
+## Endpoints
 
 | Endpoint | Request example | Success response example | UI surface / behavior |
 | --- | --- | --- | --- |

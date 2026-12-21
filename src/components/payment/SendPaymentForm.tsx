@@ -143,7 +143,7 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
   const watchedAmount = watch('amount');
   const hasPaymentDraft = Boolean(watchedRecipient?.trim() || watchedAmount);
 
-  useEffect(() => {
+useEffect(() => {
     if (!isOnline) {
       wasOfflineRef.current = true;
       return;
@@ -153,6 +153,8 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
     }
     wasOfflineRef.current = false;
   }, [isOnline, hasPaymentDraft]);
+
+
 
   const applyContactSelection = (contact: ContactSelection) => {
     setSelectedContact(contact);
@@ -170,7 +172,6 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
       setValue('memoType', 'none');
     }
   };
-
   // Preselect contact when initialContactId is provided and contacts are loaded
   useEffect(() => {
     if (!initialContactId || contacts.length === 0 || selectedContact) return;
@@ -253,7 +254,9 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
     // acknowledging. This is a UX safeguard only — the backend is the
     // authoritative check.
     if (isSelfTransfer && !selfTransferAcknowledged) {
-
+      return;
+    }
+    setReviewPayment(sanitizePaymentData(data));
     setIdempotencyKey(createPaymentIdempotencyKey());
     setPaymentError(null);
     setPaymentPhase('review');
@@ -806,7 +809,12 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
               <Button type="button" variant="ghost" onClick={closeReview} disabled={isBusy}>
                 Return to edit
               </Button>
-
+              <Button
+                type="button"
+                onClick={() => void confirmPayment()}
+                disabled={isBusy || !reviewPayment.fee || !reviewPayment.feeSource}
+              >
+                {isBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : null}
                 Confirm and send
               </Button>
             </div>
