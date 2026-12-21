@@ -18,6 +18,7 @@ export default function SendPaymentPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialContactId = searchParams.get('contactId') ?? undefined;
+  const initialPaymentUri = searchParams.get('paymentUri') ?? searchParams.get('uri') ?? undefined;
   const dispatch = useAppDispatch();
   const { isAuthenticated, user } = useAppSelector((state) => state.auth);
   const { list: contacts, isLoading: contactsLoading } = useAppSelector(
@@ -101,6 +102,7 @@ export default function SendPaymentPage() {
               isLoading={contactsLoading}
               isOnline={isOnline}
               initialContactId={initialContactId}
+              initialPaymentUri={initialPaymentUri}
               // Pass the sender's address so the form can warn about
               // accidental self-transfers.  This is a UX guard only.
               senderAddress={user?.address}
