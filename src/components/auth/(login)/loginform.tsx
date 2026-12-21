@@ -4,11 +4,11 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { loginSchema } from "@/utils/validation";
 import { useAppDispatch, useAppSelector } from "@/store";
-import { login } from "@/store/slices/authSlice";
+import { login, setPasskeySession } from "@/store/slices/authSlice";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignIn";
-import { Eye, EyeOff, ArrowRight } from "lucide-react";
+import { Eye, EyeOff, ArrowRight, KeyRound } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getSafeApplicationPath } from "@/utils/safeDestination";
 import Link from "next/link";
@@ -18,6 +18,7 @@ import { authService, toAuthPayload } from "@/services/auth.service";
 import { useT } from "@/lib/i18n/useT";
 import { LiveAnnouncer, SILENT_TOAST, type Announcement } from "@/components/ui/LiveAnnouncer";
 import { getPostLoginPath } from "@/utils/authRedirect";
+import { isPasskeySupported } from "@/utils/passkey";
 
 interface LoginFormData {
   email: string;
@@ -34,6 +35,7 @@ export default function LoginForm() {
   const { t, tv, language } = useT();
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
 
   useEffect(() => {
     setSessionExpired(new URLSearchParams(window.location.search).get('reason') === 'session-expired');
@@ -74,6 +76,28 @@ export default function LoginForm() {
         setValue("password", "");
         setFocus("password");
       }
+    }
+  };
+
+  const handlePasskeySignIn = async () => {
+    if (!isPasskeySupported()) {
+      setAnnouncement({ text: "Passkeys are not supported by this browser. Use password or Google sign-in.", tone: "assertive" });
+      return;
+    }
+    setPasskeyLoading(true);
+    try {
+      const email = (document.querySelector<HTMLInputElement>("#email")?.value || undefined);
+      const result = await authService.authenticateWithPasskey(email);
+      dispatch(setPasskeySession({ user: result.user, token: result.token }));
+      toast.success("Signed in with passkey", SILENT_TOAST);
+      router.replace(getPostLoginPath(window.location.search));
+      router.push(getSafeApplicationPath(searchParams.get("next"), "/chat"));
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Passkey sign-in is unavailable. Use another sign-in method.";
+      setAnnouncement({ text: message, tone: "assertive" });
+      toast.error(message, SILENT_TOAST);
+    } finally {
+      setPasskeyLoading(false);
     }
   };
 
@@ -206,6 +230,19 @@ export default function LoginForm() {
           )}
         </Button>
       </form>
+
+      {isPasskeySupported() && (
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => void handlePasskeySignIn()}
+          disabled={passkeyLoading || isLoading}
+          className="mt-4 w-full border border-white/10 text-white hover:bg-white/5"
+        >
+          <KeyRound className="mr-2 h-4 w-4" aria-hidden="true" />
+          {passkeyLoading ? "Checking passkey…" : "Sign in with passkey"}
+        </Button>
+      )}
 
       <div className="mt-8">
         <div className="relative">

@@ -153,6 +153,15 @@ export const STORAGE_INVENTORY: readonly StorageKeyInfo[] = [
     contents: 'light | dark',
   },
   {
+    key: 'pinned_contacts_by_account',
+    area: 'localStorage',
+    owner: 'src/utils/pinnedContacts.ts',
+    lifetime: 'Until logout or account-specific pin removal',
+    userScoped: true,
+    sensitivity: 'personal',
+    contents: 'Contact ids pinned for each signed-in account',
+  },
+  {
     key: 'linked_wallet_accounts',
     area: 'localStorage',
     owner: 'src/utils/walletAccounts.ts',

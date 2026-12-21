@@ -193,6 +193,16 @@ const authSlice = createSlice({
       state.token = action.payload;
       state.isAuthenticated = true;
     },
+    setPasskeySession: (state, action: PayloadAction<{ user: User; token: string }>) => {
+      state.user = action.payload.user;
+      state.token = action.payload.token;
+      state.isAuthenticated = true;
+      state.error = null;
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('auth_token', action.payload.token);
+        localStorage.setItem('user_data', JSON.stringify(toPersistedUser(action.payload.user)));
+      }
+    },
     clearAuth: (state) => {
       state.user = null;
       state.token = null;
@@ -426,6 +436,7 @@ const authSlice = createSlice({
 export const {
   clearError,
   setToken,
+  setPasskeySession,
   clearAuth,
   initializeAuth,
   setSessionExpirationTime,

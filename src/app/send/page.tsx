@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from '@/store';
 import { getContacts } from '@/store/slices/contactsSlice';
+import { getBalance } from '@/store/slices/accountSlice';
 import { ChatLayout } from '@/components/layout/ChatLayout';
 import { OfflineIndicator } from '@/components/chat/OfflineIndicator';
 import SendPaymentForm from '@/components/payment/SendPaymentForm';
@@ -98,6 +99,7 @@ export default function SendPaymentPage() {
             <SendPaymentForm
               onSubmit={handleSendPayment}
               onCheckStatus={handleCheckPaymentStatus}
+              onBalanceRefresh={async () => { await dispatch(getBalance()).unwrap(); }}
               contacts={contacts}
               isLoading={contactsLoading}
               isOnline={isOnline}
