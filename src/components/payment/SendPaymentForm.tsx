@@ -55,9 +55,10 @@ const MEMO_MAX_LENGTH: Record<Exclude<ContactMemoType, 'none'>, number> = {
   hash: 64,
 };
 
+import { ParsedPaymentUri } from '@/utils/paymentUri';
 type PaymentPhase = 'editing' | 'review' | 'submitting' | 'success' | 'failed' | 'uncertain';
-
 interface SendPaymentFormProps {
+  scannedData?: ParsedPaymentUri | null;
   /**
    * Submit the reviewed payment. Receives a fresh idempotency key so a retry of
    * the same logical payment cannot create a duplicate on-chain transfer.
@@ -73,10 +74,8 @@ interface SendPaymentFormProps {
   onBalanceRefresh?: () => Promise<void> | void;
   contacts: Array<Contact | ContactSelection>;
   isLoading?: boolean;
-  /** When false the form keeps the draft but blocks submission. Defaults to online. */
-  isOnline?: boolean;
   defaultTokenType?: TokenType;
-  /**
+/**
    * The signed-in wallet address. When provided, the form warns the user if the
    * recipient matches it. Advisory only — the backend is the authoritative check.
    */
@@ -97,8 +96,30 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
   defaultTokenType = 'XLM',
   senderAddress,
   initialContactId,
+senderAddress,
+  initialContactId,
   initialPaymentUri,
+  scannedData,
 }) => {
+  useEffect(() => {
+    if (!scannedData) return;
+    if (scannedData.recipientAddress) {
+      setValue('recipientAddress', scannedData.recipientAddress);
+      trigger('recipientAddress');
+    }
+    if (scannedData.amount) {
+      setValue('amount', scannedData.amount);
+      trigger('amount');
+    }
+    if (scannedData.tokenType) {
+      setValue('tokenType', scannedData.tokenType as any);
+    }
+    if (scannedData.memo) {
+      setValue('memoType', scannedData.memoType || 'text');
+      setValue('memo', scannedData.memo);
+    }
+    toast.success('Payment details loaded from QR code');
+  }, [scannedData, setValue, trigger]);
   const language = getStoredLanguage() as Language;
   const t = (path: string) => translateMessage(language, path);
   const tv = (message: string | undefined) => translateValidation(language, message);
@@ -396,8 +417,24 @@ useEffect(() => {
     setStatusCheckMessage(null);
     setAnnouncement({ text: 'Sending payment…', tone: 'polite' });
     try {
-      const result = await onSubmit(payment, key);
+const result = await onSubmit(payment, key);
+      if (result) {
+        setPaymentResult(result);
+      }
+      if (result && isPaymentOutcomeUnknown(result.status)) {
+        setStatusCheckMessage('Submission outcome is uncertain. Check status before retrying.');
+        setRetryAvailable(true);
+      } else {
+        setPaymentResult(result ?? null);
+        setPaymentPhase('editing');
+        setReviewPayment(null);
+        setIdempotencyKey(null);
+      }
+    } catch (error: unknown) {
+      setPaymentError(error instanceof Error ? error.message : 'Payment could not be submitted.');
       applySubmissionResult(result);
+      toast.success('Payment sent successfully');
+      closeReview();
     } catch (error: unknown) {
       if (isPaymentOutcomeUnknown(error) || error instanceof PaymentOutcomeUnknownError) {
         setPaymentPhase('uncertain');
@@ -408,7 +445,7 @@ useEffect(() => {
         );
         setAnnouncement({ text: 'Payment status is uncertain. Check its status before retrying.', tone: 'assertive' });
       } else {
-        const message = error instanceof Error ? error.message : 'Payment submission failed.';
+        const message = error instanceof Error ? error.message : (error as any)?.message || 'Failed to submit payment';
         setPaymentResult(null);
         setPaymentError(message);
         setPaymentPhase('failed');
@@ -417,7 +454,7 @@ useEffect(() => {
         if (typeof navigator !== 'undefined' && !navigator.onLine) setRetryAvailable(true);
       }
     }
-  };
+};
 
   const confirmPayment = () => {
     if (!reviewPayment || !idempotencyKey) return;
@@ -441,25 +478,6 @@ useEffect(() => {
 
   const handleCheckStatus = async () => {
     if (!idempotencyKey || !onCheckStatus || isCheckingStatus) return;
-    setIsCheckingStatus(true);
-    setStatusCheckMessage(null);
-    try {
-      const status = await onCheckStatus(idempotencyKey);
-      setStatusCheckMessage(`Status: ${status.status}${status.transactionHash ? ` — ${status.transactionHash}` : ''}`);
-      if (status.status === 'confirmed' || status.status === 'submitted' || status.status === 'pending') {
-        setPaymentResult({ status: status.status === 'pending' ? 'pending' : status.status, transactionHash: status.transactionHash, transactionId: status.transactionId, message: status.message });
-        setPaymentPhase(status.status === 'confirmed' ? 'success' : 'submitting');
-        if (status.status === 'confirmed') void refreshBalanceAfterConfirmation();
-        setAnnouncement({ text: `Payment status: ${status.status}.`, tone: 'polite' });
-      } else if (status.status === 'failed') {
-        setPaymentError(status.message || 'The payment failed.');
-        setPaymentPhase('failed');
-        setAnnouncement({ text: 'Payment failed.', tone: 'assertive' });
-      } else {
-        setStatusCheckMessage('No payment found for this request yet.');
-      }
-    } catch (error: unknown) {
-      setStatusCheckMessage(error instanceof Error ? error.message : 'Status check failed.');
     } finally {
       setIsCheckingStatus(false);
     }
@@ -691,7 +709,7 @@ useEffect(() => {
             <label htmlFor="recipient-address" className="block text-sm font-medium text-gray-300 mb-2">
               {t("payment.recipientAddress")}
             </label>
-            <div className="form-row-wrap">
+<div className="form-row-wrap">
               <Input
                 id="recipient-address"
               {...register('recipientAddress', {
@@ -921,7 +939,7 @@ useEffect(() => {
                   <span className="text-xs text-gray-300 font-mono">Stellar Horizon / Testnet</span>
                 </dd>
               </div>
-              <div>
+<div>
                 <dt className="text-gray-400">Payment quote validity</dt>
                 <dd className="mt-1 text-gray-100">
                   {quoteCreatedAt && quoteExpiresAt

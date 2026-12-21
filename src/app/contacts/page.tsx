@@ -7,21 +7,7 @@ import toast from "react-hot-toast";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { createContact, deleteContact, getContacts, toggleFavorite, optimisticToggleFavorite, updateContact } from "@/store/slices/contactsSlice";
 import { ChatLayout } from "@/components/layout/ChatLayout";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
-import { Card } from "@/components/ui/Card";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { Modal } from "@/components/ui/Modal";
-import { LtrText } from "@/components/ui/LtrText";
-import { ImportPreviewModal } from "@/components/contacts/ImportPreviewModal";
-import { parseImportFile, SUPPORTED_IMPORT_VERSION, type ContactsImportPreview } from "@/utils/contactsImport";
-import { buildSelectedContactExport } from "@/utils/selectedContactExport";
-import { downloadTextFile, formatAddress } from "@/utils/format";
-import { buildLoginUrl, getCurrentPath } from "@/utils/authRedirect";
-import { readPinnedContactIds, togglePinnedContact } from "@/utils/pinnedContacts";
-import type { Contact, CreateContactRequest, UpdateContactRequest } from "@/types";
-
-const emptyForm = (): CreateContactRequest => ({ name: "", address: "", tokenType: "XLM", note: "" });
+import { Button } from "@/components
 
 export default function ContactsPage() {
   const router = useRouter();
@@ -70,10 +56,13 @@ export default function ContactsPage() {
     setPinnedIds(togglePinnedContact(accountId, contactId));
   };
 
-  const toggleFavoriteContact = (contact: Contact) => {
+const toggleFavoriteContact = (contact: Contact) => {
     dispatch(optimisticToggleFavorite(contact.id));
     void dispatch(toggleFavorite(contact.id));
   };
+
+  const nonArchivedContacts = contacts.filter((contact) => !isContactArchived(contact));
+  const filteredContacts = nonArchivedContacts.filter((contact) => matchesContactSearch(contact, searchTerm));
 
   const createContactHandler = async (event: React.FormEvent) => {
     event.preventDefault();

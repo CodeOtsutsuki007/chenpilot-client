@@ -21,7 +21,7 @@ To keep service interactions cohesive and maintainable, API interactions are par
 - **AuthApi (`src/services/api/auth.ts`)**: Authentication, user profile, session management, and MFA.
 - **WalletApi (`src/services/api/wallet.ts`)**: Starknet/Stellar wallet, account status, deployment, funding, transactions, payments, and trustlines.
 - **ChatApi (`src/services/api/chat.ts`)**: AI agent queries, tool execution, memory, chat history, and prompt versions.
-- **ContactsApi (`src/services/api/contacts.ts`)**: Contact list management and CRUD operations.
+- **ContactsApi (`src/services/api/contacts.ts`)**: Contact list management, CRUD operations, and multi-device backend-backed contact synchronization with conflict handling and explicit account boundaries.
 - **LiquidityApi (`src/services/api/liquidity.ts`)**: Liquidity pool statistics.
 - **AuditApi (`src/services/api/audit.ts`)**: Audit log querying and exports.
 
@@ -42,10 +42,18 @@ All domain modules share a single configured `ApiClient` instance (`src/services
 
 	Not all methods use this envelope: login/register have dedicated response types, balance has its own shape, and agent responses use `result`.
 
+## Contact Synchronization Contract (#sync-contacts)
+
+Contacts can be synchronized across signed-in devices via `ContactsApi` (`src/services/api/contacts.ts`).
+
+- **Endpoint**: `POST /contacts/sync`
+- **Request Payload**: `{ contacts: ContactSyncItem[]; lastSyncedAt?: string; deviceId?: string }`
+- **Conflict Handling**: The backend resolves conflicts using a Last-Write-Wins (LWW) strategy based on `updatedAt` timestamps or explicit version counters, returning merged contact lists and unresolved conflict markers when manual resolution is required.
+- **Account Boundaries**: Contact sync requests are scoped to the authenticated user bearer token's account boundaries; cross-account contact leakage is strictly prohibited by backend authorization.
+
 ## Payment Memos and Requirements
 
 When submitting payments (`POST /payments` or equivalent wallet transfer endpoints), destinations may specify memo requirements (`text`, `id`, or `hash`). The frontend distinguishes optional user notes from mandatory destination memos, validating format constraints (max lengths: text 28 chars, id 20 digits, hash 64 hex chars) and incorporating memo type and requirements into the final transaction review and request payload.
-
 ## Error Handling And User Messages
 
 - Axios HTTP failures normally reject with an Axios error; the client does not normalize every backend error body into `ApiError`. `ApiError.status` is a number, not a closed set of application error codes. The backend error envelope beyond that type is not specified here.

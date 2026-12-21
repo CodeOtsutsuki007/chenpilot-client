@@ -105,6 +105,51 @@ export class ContactsApi {
       throw error;
     }
   }
+  async archiveContact(
+    id: string,
+  ): Promise<ApiResponse<Contact>> {
+    try {
+      const response = await this.client.api.post<ApiResponse<Contact>>(
+        `/contacts/${encodeURIComponent(id)}/archive`,
+      );
+
+      return response.data;
+    } catch (error: unknown) {
+      if (isAxiosLike(error) && error.response?.status === 404) {
+        return {
+          success: false,
+          status: 404,
+          message:
+            'Contact archiving is available through the chat interface. Try: "Archive John from my contacts"',
+        };
+      }
+
+      throw error;
+    }
+  }
+
+  async unarchiveContact(
+    id: string,
+  ): Promise<ApiResponse<Contact>> {
+    try {
+      const response = await this.client.api.post<ApiResponse<Contact>>(
+        `/contacts/${encodeURIComponent(id)}/unarchive`,
+      );
+
+      return response.data;
+    } catch (error: unknown) {
+      if (isAxiosLike(error) && error.response?.status === 404) {
+        return {
+          success: false,
+          status: 404,
+          message:
+            'Contact restoration is available through the chat interface. Try: "Restore John to my contacts"',
+        };
+      }
+
+      throw error;
+    }
+  }
 }
 
 export const contactsApi = new ContactsApi();
