@@ -2,13 +2,10 @@
 
 import React, { useState } from "react";
 import { logger } from "../../utils/logger";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import type { Components } from "react-markdown";
 import { ChatMessage } from "@/types";
-import { Bookmark, Copy, Check, Columns2, GitBranch, RefreshCw, ThumbsDown, ThumbsUp } from "lucide-react";
-import { CodeBlock } from "./CodeBlock";
+
 import ExecutionTrace from "./ExecutionTrace";
+import { AgentMarkdown } from "./AgentMarkdown";
 import { useAppDispatch } from "@/store";
 import { setMessageFeedback } from "@/store/slices/chatSlice";
 import { submitFeedback } from "@/services/feedbackService";
@@ -43,68 +40,6 @@ function nestedRecord(record: DataRecord, key: string): DataRecord {
   const value = record[key];
   return isDataRecord(value) ? value : {};
 }
-
-const markdownComponents: Components = {
-  p: ({ children, ...props }) => (
-    <p className="mb-3 last:mb-0" {...props}>
-      {children}
-    </p>
-  ),
-  strong: ({ children, ...props }) => (
-    <strong className="font-semibold text-white" {...props}>
-      {children}
-    </strong>
-  ),
-  em: ({ children, ...props }) => (
-    <em className="italic text-gray-300" {...props}>
-      {children}
-    </em>
-  ),
-  code: ({ className, children, ...props }) => {
-    const inline = !className?.includes('language-');
-    return (
-      <CodeBlock className={className} inline={inline} {...props}>
-        {String(children).replace(/\n$/, '')}
-      </CodeBlock>
-    );
-  },
-  pre: ({ children }) => <>{children}</>,
-  ul: ({ children, ...props }) => (
-    <ul className="mb-3 list-disc list-inside space-y-1" {...props}>
-      {children}
-    </ul>
-  ),
-  ol: ({ children, ...props }) => (
-    <ol className="mb-3 list-decimal list-inside space-y-1" {...props}>
-      {children}
-    </ol>
-  ),
-  li: ({ children, ...props }) => (
-    <li className="text-gray-200" {...props}>
-      {children}
-    </li>
-  ),
-  h1: ({ children, ...props }) => (
-    <h1 className="mb-4 text-2xl font-bold text-white" {...props}>
-      {children}
-    </h1>
-  ),
-  h2: ({ children, ...props }) => (
-    <h2 className="mb-3 text-xl font-bold text-white" {...props}>
-      {children}
-    </h2>
-  ),
-  h3: ({ children, ...props }) => (
-    <h3 className="mb-2 text-lg font-semibold text-white" {...props}>
-      {children}
-    </h3>
-  ),
-  blockquote: ({ children, ...props }) => (
-    <blockquote className="my-4 border-l-4 border-purple-500 pl-4 italic text-gray-300" {...props}>
-      {children}
-    </blockquote>
-  ),
-};
 
 interface AgentMessageProps {
   message: ChatMessage;
@@ -429,45 +364,9 @@ export default function AgentMessage({
     }
   };
 
-  // Track a running offset so each text node in the markdown gets the right
-  // global match index. Re-created on each component render, stable within
-  // the single ReactMarkdown render pass.
-  const offsetTracker = useMemo(
-    () => ({ current: searchMatchOffset }),
-    [searchMatchOffset]
-  );
-
-  /**
-   * Wrap a child string (text node inside a ReactMarkdown component) with
-   * HighlightedText, advancing the running offset by the number of matches.
-   */
-  const wrapChildren = (children: React.ReactNode): React.ReactNode => {
-    if (!searchQuery) return children;
-    if (typeof children === 'string') {
-      const matchCount = findMatches(children, searchQuery).length;
-      const offset = offsetTracker.current;
-      offsetTracker.current += matchCount;
-      return (
-        <HighlightedText
-          text={children}
-          query={searchQuery}
-          activeIndex={searchActiveIndex}
-          matchOffset={offset}
-        />
-      );
-    }
-    return children;
-  };
-
   return (
     <div className="text-white text-start group relative">
       <div className="prose prose-invert prose-lg max-w-none leading-relaxed pe-8">
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          components={markdownComponents}
-        >
-          {renderContent()}
-        </ReactMarkdown>
         <AgentMarkdown>{renderContent()}</AgentMarkdown>
       </div>
 

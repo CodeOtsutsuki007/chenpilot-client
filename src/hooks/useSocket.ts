@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSocket as useSocketContext } from '@/components/providers/SocketProvider';
-import type { SocketConnectionState, SocketResyncState } from '@/services/socketManager';
+import type { SocketResyncState } from '@/services/socketManager';
+import type { SocketConnectionState } from '@/types/socket';
 
 /**
  * Access the Socket.IO context, connection state, and event helpers (`emit`, `on`, `off`, `once`).

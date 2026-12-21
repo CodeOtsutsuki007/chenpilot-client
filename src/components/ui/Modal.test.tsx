@@ -49,7 +49,7 @@ test('pressing Escape invokes onClose (keyboard cancel)', () => {
 
 test('clicking the backdrop invokes onClose (cancel behavior)', () => {
   const { onClose, onConfirm } = renderModal();
-  const backdrop = document.querySelector('.fixed.inset-0.bg-black.bg-opacity-50');
+  const backdrop = document.querySelector('[data-testid="modal-backdrop"]');
   fireEvent.click(backdrop!);
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(onConfirm).not.toHaveBeenCalled();

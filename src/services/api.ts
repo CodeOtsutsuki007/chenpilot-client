@@ -1,5 +1,4 @@
 import axios, { AxiosInstance, AxiosRequestConfig } from "axios";
-import { getSafeApplicationPath } from "@/utils/safeDestination";
 import {
   correlationIdForError,
   extractCorrelationId,
@@ -18,8 +17,6 @@ import {
   UpdateContactRequest,
   SendPaymentRequest,
   BalanceResponse,
-  AgentQueryRequest,
-  AgentQueryResponse,
   ApiResponse,
   SignInActivityPage,
   ChatHistoryPage,
@@ -45,7 +42,7 @@ import agentService, {
   agentErrorMessage,
   type AgentStreamOptions,
 } from "./agentService";
-import type { AgentStatus } from "@/types/agent";
+import type { AgentStatus, AgentQueryRequest, AgentQueryResponse } from "@/types/agent";
 import { parseAgentEnvelope, protocolErrorResult } from "./agentEnvelope";
 import { tokenRefreshService } from "./tokenRefreshService";
 import type { MissedEventsPage } from "./socketManager";
@@ -319,24 +316,7 @@ interface PaymentRequestConfig extends AxiosRequestConfig {
  * chat, contacts, liquidity, audit) while retaining a single configured Axios client.
  */
 export class ApiService {
-  public api: AxiosInstance;
-  public auth: AuthApi;
-  public wallet: WalletApi;
-  public chat: ChatApi;
-  public contacts: ContactsApi;
-  public liquidity: LiquidityApi;
-  public audit: AuditApi;
-  private client: ApiClient;
 
-  constructor(client?: ApiClient) {
-    this.client = client ?? new ApiClient();
-    this.api = this.client.api;
-    this.auth = new AuthApi(this.client);
-    this.wallet = new WalletApi(this.client);
-    this.chat = new ChatApi(this.client);
-    this.contacts = new ContactsApi(this.client);
-    this.liquidity = new LiquidityApi(this.client);
-    this.audit = new AuditApi(this.client);
   }
 
   setStore(store: MinimalStore): void {
@@ -637,7 +617,7 @@ export class ApiService {
     return this.auth.verifyMfaEnrollment(data);
   }
 
-  // Wallet and Starknet management
+
 
   async deployAccount(): Promise<
     ApiResponse<{
@@ -941,32 +921,6 @@ export class ApiService {
 
       throw error;
     }
-  }
-
-  // Payment endpoints
-
-  /**
-   * Submit a payment to the backend. The backend is expected to create and
-   * broadcast the Stellar transaction and return the confirmed result.
-   *
-   * The client must NOT treat a successful response here as the only
-   * authorisation gate — the backend enforces its own authorisation and
-   * balance checks independently.
-   *
-   * @param data - Validated and sanitized `SendPaymentRequest` payload.
-   * @returns Promise resolving to `ApiResponse` containing the transaction hash
-   *          and the ledger-confirmed status of the payment.
-   * @throws {AxiosError} Throws for network or server errors.
-   *
-   * @see docs/API_CONTRACT.md — "Payment Endpoint" section.
-   */
-  async sendPayment(
-    data: SendPaymentRequest,
-  ): Promise<ApiResponse<{ transactionHash: string; status: 'success' | 'failed' }>> {
-    const response = await this.api.post<
-      ApiResponse<{ transactionHash: string; status: 'success' | 'failed' }>
-    >('/payments/send', data);
-    return response.data;
   }
 
   // Agent query

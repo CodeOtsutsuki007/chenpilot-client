@@ -16,7 +16,7 @@ import toast from 'react-hot-toast';
 export const useOfflineQueue = () => {
   const dispatch = useAppDispatch();
   const { isOnline, messageQueue, error } = useAppSelector((state) => state.chat);
-  const userId = useAppSelector((state) => state.auth.user?.id ?? null);
+  const userId = useAppSelector((state) => state.auth?.user?.id ?? null);
 
   useEffect(() => {
     if (error && /offline .*unavailable|browser storage is full|expired offline data/i.test(error)) {

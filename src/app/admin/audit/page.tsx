@@ -8,11 +8,12 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import apiService, { isForbiddenError } from '@/services/api';
 import { formatRelativeTime, formatAddress } from '@/utils/format';
+import { getFormattingLocale } from '@/lib/i18n/localePreference';
+import { buildLoginUrl, getCurrentPath } from '@/utils/authRedirect';
 
 import {
   AuditLogEntry,
   AuditLogsQueryParams,
-  AuditLogsResponse,
   AuditAction,
   AuditSeverity,
 } from '@/types';
@@ -42,8 +43,6 @@ import {
   Clock,
   Activity,
   FileText,
-  ExternalLink,
-  Loader2,
   Copy,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -534,7 +533,7 @@ export default function AdminAuditLogsPage() {
               </div>
               <div className="flex justify-between items-center py-1 border-b border-gray-700/40">
                 <span className="text-gray-400">Detected Role</span>
-                <span className="text-yellow-400 font-semibold uppercase tracking-wider">{userRoleDisplay}</span>
+                <span className="text-yellow-400 font-semibold uppercase tracking-wider">{userRoleDisplay.toUpperCase()}</span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-gray-700/40">
                 <span className="text-gray-400">Required Role Claim</span>
@@ -953,7 +952,12 @@ export default function AdminAuditLogsPage() {
                                   <td className="px-4 py-3">
                                     <div className="flex items-center space-x-1.5">
                                       <ActionIcon action={entry.action} />
-                                      <span className="text-sm text-gray-300">{formatAction(entry.action)}</span>
+                                      <div className="min-w-0">
+                                        <span className="text-sm text-gray-300">{formatAction(entry.action)}</span>
+                                        {entry.description && (
+                                          <p className="text-xs text-gray-500 truncate max-w-[220px]">{entry.description}</p>
+                                        )}
+                                      </div>
                                     </div>
                                   </td>
                                   <td className="px-4 py-3">
@@ -1045,67 +1049,4 @@ export default function AdminAuditLogsPage() {
       <AuditDetailModal entry={selectedEntry} onClose={() => setSelectedEntry(null)} />
     </ChatLayout>
   );
-}
-
-// ─── Mock Data Generator (for development without backend) ────────────────────
-
-function generateMockLogs(): AuditLogEntry[] {
-  const severities: AuditSeverity[] = ['info', 'warning', 'error', 'critical'];
-  const actions: AuditAction[] = [
-    'user.login',
-    'user.logout',
-    'user.register',
-    'user.update_profile',
-    'user.password_change',
-    'transaction.send',
-    'transaction.swap',
-    'contact.create',
-    'agent.query',
-    'agent.tool_execute',
-    'admin.access',
-    'admin.audit_view',
-    'account.deploy',
-    'account.fund',
-    'liquidity.query',
-  ];
-  const statuses: AuditLogEntry['status'][] = ['success', 'failure', 'pending'];
-  const users = [
-    { id: 'usr_001', email: 'alice@example.com', name: 'Alice Johnson' },
-    { id: 'usr_002', email: 'bob@example.com', name: 'Bob Smith' },
-    { id: 'usr_003', email: 'charlie@example.com', name: 'Charlie Brown' },
-    { id: 'usr_004', email: 'diana@example.com', name: 'Diana Prince' },
-    { id: 'admin_001', email: 'admin@chenpilot.io', name: 'Admin User' },
-  ];
-  const resources = ['user', 'transaction', 'contact', 'agent', 'account', 'liquidity', 'admin'];
-
-  const logs: AuditLogEntry[] = [];
-  for (let i = 0; i < 25; i++) {
-    const user = users[Math.floor(Math.random() * users.length)];
-    const action = actions[Math.floor(Math.random() * actions.length)];
-    const severity = Math.random() > 0.7 ? 'warning' : Math.random() > 0.9 ? 'error' : 'info';
-    const status = Math.random() > 0.2 ? 'success' : Math.random() > 0.5 ? 'failure' : 'pending';
-    const resource = resources[Math.floor(Math.random() * resources.length)];
-    const date = new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000);
-
-    logs.push({
-      id: `audit_${String(i + 1).padStart(4, '0')}`,
-      userId: user.id,
-      userEmail: user.email,
-      userName: user.name,
-      action,
-      resource,
-      resourceId: `${resource}_${Math.random().toString(36).slice(2, 10)}`,
-      description: `${formatAction(action)} by ${user.name} on ${resource}`,
-      metadata: { browser: 'Chrome 120', platform: 'web' },
-      ipAddress: `192.168.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`,
-      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36',
-      severity: severity as AuditSeverity,
-      status: status as AuditLogEntry['status'],
-      duration: Math.floor(Math.random() * 500),
-      timestamp: date.toISOString(),
-      createdAt: date.toISOString(),
-    });
-  }
-
-  return logs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 }

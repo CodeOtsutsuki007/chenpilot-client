@@ -16,12 +16,12 @@ const originalFlag = process.env.NEXT_PUBLIC_REQUEST_TIMING_ENABLED;
 describe('request timing diagnostics (#542)', () => {
   beforeEach(() => {
     resetRequestTimings();
-    process.env.NODE_ENV = 'test';
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'test';
     delete process.env.NEXT_PUBLIC_REQUEST_TIMING_ENABLED;
   });
 
   afterEach(() => {
-    process.env.NODE_ENV = originalNodeEnv;
+    (process.env as Record<string, string | undefined>).NODE_ENV = originalNodeEnv;
     if (originalFlag === undefined) delete process.env.NEXT_PUBLIC_REQUEST_TIMING_ENABLED;
     else process.env.NEXT_PUBLIC_REQUEST_TIMING_ENABLED = originalFlag;
     resetRequestTimings();
@@ -66,7 +66,7 @@ describe('request timing diagnostics (#542)', () => {
   });
 
   it('can be disabled in production configuration', () => {
-    process.env.NODE_ENV = 'production';
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
     expect(isRequestTimingEnabled()).toBe(false);
     expect(recordRequestTiming({ service: 'api', method: 'get', url: '/auth', durationMs: 5 })).toBeNull();
 
@@ -75,7 +75,7 @@ describe('request timing diagnostics (#542)', () => {
     expect(recordRequestTiming({ service: 'api', method: 'get', url: '/auth', durationMs: 5 })).not.toBeNull();
 
     process.env.NEXT_PUBLIC_REQUEST_TIMING_ENABLED = 'false';
-    process.env.NODE_ENV = 'test';
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'test';
     expect(isRequestTimingEnabled()).toBe(false);
   });
 

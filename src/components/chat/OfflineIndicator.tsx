@@ -6,6 +6,16 @@ import { useAppDispatch, useAppSelector } from '@/store';
 import { setOnlineStatus, loadMessageQueue, fetchChatHistory } from '@/store/slices/chatSlice';
 import { WifiOff, Wifi } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import {
+  INITIAL_SOCKET_CONNECTION_STATE,
+  isSocketStatusVisible,
+} from '@/types/socket';
+import type { SocketConnectionState } from '@/types/socket';
+import {
+  useOptionalSocket,
+  type ManualReconnectResult,
+} from '@/components/providers/SocketProvider';
+import { getFormattingLocale } from '@/lib/i18n/localePreference';
 
 
 /** Status-line copy for each visible socket state (#279). */

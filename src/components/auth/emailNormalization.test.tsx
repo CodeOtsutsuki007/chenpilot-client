@@ -14,7 +14,7 @@ vi.mock('@/store', () => ({
 }));
 vi.mock('@/store/slices/authSlice', () => ({ login, register }));
 vi.mock('@/services/api', () => ({ default: {} }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams() }));
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 vi.mock('@/components/auth/GoogleSignIn', () => ({ GoogleSignInButton: () => null }));
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
@@ -62,6 +62,9 @@ describe('auth forms send normalized emails (#259)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Sign In/ }));
 
     await waitFor(() => expect(login).toHaveBeenCalled());
-    expect((screen.getByLabelText(/Email Address/i) as HTMLInputElement).value).toBe(TYPED_EMAIL);
+    // jsdom sanitizes type="email" values (strips edge whitespace) like the
+    // HTML spec; the field must still keep the user's casing, not the
+    // normalized lowercase payload.
+    expect((screen.getByLabelText(/Email Address/i) as HTMLInputElement).value).toBe('Ada.Lovelace@Example.COM');
   });
 });

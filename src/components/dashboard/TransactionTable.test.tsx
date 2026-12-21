@@ -21,6 +21,15 @@ import TransactionTable, {
   formatAssetAmount,
 } from './TransactionTable';
 import { getTransactionExplorerUrl } from './TransactionDetailsDrawer';
+import {
+  paymentTransaction,
+  accountCreationTransaction,
+  trustTransaction,
+  unrecognizedOperationTransaction,
+  unlabeledOperationTransaction,
+  mixedOperationsTransaction,
+  transactionFixtures,
+} from '@/fixtures/transactionFixtures';
 
 const transactions: StellarTransaction[] = [
   {
@@ -728,9 +737,9 @@ describe('Operation type fixtures (#245)', () => {
   });
 
   it('renders every fixture variant in one pass', () => {
-    renderFixtures(transactionFixtures);
+    const { container } = renderFixtures(transactionFixtures);
 
-    expect(screen.getAllByRole('row')).toHaveLength(transactionFixtures.length + 1);
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(transactionFixtures.length);
     expect(screen.getByText('Create Account')).toBeInTheDocument();
     expect(screen.getByText('Change Trust')).toBeInTheDocument();
     expect(screen.getByText('manage_data')).toBeInTheDocument();

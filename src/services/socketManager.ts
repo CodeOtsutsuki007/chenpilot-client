@@ -2,6 +2,13 @@ import { io, Socket } from 'socket.io-client';
 import type { SocketConnectionState } from '@/types/socket';
 
 
+/** An event replayed from the backend after a reconnect (#277). */
+export interface MissedEvent {
+  event: string;
+  cursor: string;
+  data: unknown;
+}
+
 export interface MissedEventsPage {
   events: MissedEvent[];
   /** More events exist after this page. */
@@ -291,41 +298,7 @@ export class SocketManager {
     };
   }
 
-  once(event: string, callback: (...args: unknown[]) => void): void {
-    if (this.socket) {
-      this.socket.once(event, callback);
-      this.registeredHandlers.push({
-        socket: this.socket,
-        event,
-        callback: callback as SocketHandler,
-      });
-    }
-  }
 
-  private registerHandler(event: string, callback: SocketHandler): void {
-    if (this.socket) {
-      this.socket.on(event, callback);
-      this.registeredHandlers.push({
-        socket: this.socket,
-        event,
-        callback,
-      });
-    }
-  }
-
-  private removeRegisteredHandlers(socket: Socket): void {
-    const handlers = this.registeredHandlers.filter((handler) => handler.socket === socket);
-
-    for (const handler of handlers) {
-      socket.off(handler.event, handler.callback);
-    }
-
-    this.registeredHandlers = this.registeredHandlers.filter(
-      (handler) => handler.socket !== socket,
-    );
-  }
-}
-  public onResyncStateChange(_listener: (state: SocketResyncState) => void): () => void {
     return () => {};
   }
 
@@ -333,7 +306,9 @@ export class SocketManager {
     return Promise.resolve(0);
     }
 
-  public setLastCursor(_cursor: string | null): void {}
+  public setLastCursor(cursor: string | null): void {
+    void cursor;
+  }
         }
 
 let defaultManager: SocketManager | null = null;

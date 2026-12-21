@@ -61,7 +61,7 @@ export function Providers({ children }: ProvidersProps) {
                   // Catch up on chat events missed while disconnected (#277)
                   resync: {
                     events: [CHAT_MESSAGE_EVENT],
-                    fetchMissed: (cursor) => apiService.getMissedChatEvents(cursor),
+                    fetchMissed: (cursor) => apiService.getMissedChatEvents(cursor ?? ''),
                   },
                 }}
                 autoConnect={true}

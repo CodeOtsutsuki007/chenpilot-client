@@ -20,10 +20,7 @@ const POPULAR_ASSETS = [
     name: 'Aquarius',
   },
 ];
-export interface TrustlineItem {
-  assetCode: string;
-  issuer?: string;
-  balance: string;
+
       }
 
 export interface TrustlinesPanelProps {
@@ -57,12 +54,10 @@ export function TrustlinesPanel({
               <span className="font-medium text-gray-200">{t.assetCode}</span>
               <p className="text-xs text-gray-400">Balance: {t.balance}</p>
         </div>
+
               <button
                 type="button"
-              onClick={() => setSelectedForRemoval(t)}
-              className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1 text-xs font-medium text-red-400 hover:bg-red-500/20 transition-colors"
-              >
-              Remove
+
               </button>
         </div>
         ))}

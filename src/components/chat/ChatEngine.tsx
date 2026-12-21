@@ -28,33 +28,6 @@ import AgentMessage from "@/components/chat/AgentMessage";
 import UserMessage from "@/components/chat/UserMessage";
 import { OfflineIndicator } from "@/components/chat/OfflineIndicator";
 import { TagWidget } from "@/components/chat/TagWidget";
-import { ResponseComparison } from "@/components/chat/ResponseComparison";
-import { ResponseStyleControl } from "@/components/chat/ResponseStyleControl";
-import { ConversationDetailsPanel } from "@/components/chat/ConversationDetailsPanel";
-import {
-  buildActivityTimeline,
-  resolveParticipants,
-  withoutConversationEvents,
-} from "@/utils/conversationDetails";
-import {
-  getConversationNotificationLevel,
-  setConversationNotificationLevel,
-  type ConversationNotificationLevel,
-} from "@/utils/conversationNotifications";
-import { toggleComparisonSelection } from "@/utils/responseComparison";
-import {
-  DEFAULT_RESPONSE_STYLE,
-  getResponseStyle,
-  setResponseStyle as persistResponseStyle,
-  type ResponseStyle,
-} from "@/utils/responseStyle";
-import { ToolActivitySummary } from "@/components/chat/ToolActivitySummary";
-import { ActionConfirmationDialog, type PendingAgentAction } from "@/components/chat/ActionConfirmationDialog";
-import { SavedMessagesDialog } from "@/components/chat/SavedMessagesDialog";
-import { detectConsequentialActions } from "@/utils/actionConfirmation";
-import { readMessageBookmarks, removeMessageBookmark, toggleMessageBookmark, type MessageBookmark } from "@/utils/messageBookmarks";
-import type { ChatMessage, Conversation } from "@/types";
-import { isMessageWithinEditWindow } from "@/utils/messageEditing";
 
 export default function ChatEngine() {
   const router = useRouter();
@@ -67,8 +40,6 @@ export default function ChatEngine() {
     isLoading: isChatLoading,
     isTyping,
     isOnline,
-    pendingMessages,
-    streamingResponse,
     currentConversation,
     toolActivity,
     continuingMessageId,
@@ -262,80 +233,7 @@ export default function ChatEngine() {
     toast.success("Copied to clipboard");
   };
 
-  const handleToggleBookmark = (message: ChatMessage) => {
-    if (!currentConversation) return;
-    const alreadySaved = bookmarks.some(
-      (item) => item.conversationId === currentConversation.id && item.message.id === message.id,
-    );
-    setBookmarks(toggleMessageBookmark({
-      conversationId: currentConversation.id,
-      conversationTitle: currentConversation.title || "Conversation",
-      message,
-    }));
-    toast.success(alreadySaved ? "Message removed from saved messages" : "Message saved");
-  };
 
-  const handleBranchFromMessage = (messageId: string) => {
-    if (!currentConversation || isBusy) return;
-    const sourceIndex = messages.findIndex((message) => message.id === messageId);
-    if (sourceIndex < 0) return;
-
-    const branchMessages = messages.slice(0, sourceIndex + 1).map((message) => ({
-      ...message,
-      metadata: message.metadata ? { ...message.metadata } : undefined,
-    }));
-    const now = new Date().toISOString();
-    const branch: Conversation = {
-      id: `conv_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
-      title: `${currentConversation.title || "Conversation"} (branch)`,
-      description: `Branched from ${currentConversation.title || "conversation"}`,
-      isActive: true,
-      createdAt: now,
-      updatedAt: now,
-      userId: currentConversation.userId || user?.id || "anonymous",
-      messageCount: branchMessages.length,
-      branchedFrom: { conversationId: currentConversation.id, messageId },
-    };
-
-    dispatch(saveChatHistory());
-    dispatch(setMessages(branchMessages));
-    dispatch(setCurrentConversation(branch));
-    dispatch(saveConversationLocally(branch));
-    router.push(`/chat/${branch.id}`);
-    toast.success("New branch created from this message");
-  };
-
-  const handleRemoveBookmark = (bookmark: MessageBookmark) => {
-    setBookmarks(removeMessageBookmark(bookmark.conversationId, bookmark.message.id));
-  };
-
-  const handleOpenBookmark = (bookmark: MessageBookmark) => {
-    setBookmarksOpen(false);
-    router.push(`/chat/${bookmark.conversationId}#message-${encodeURIComponent(bookmark.message.id)}`);
-  };
-
-  const summarySources = transcriptMessages
-    .filter((message) => message.type !== "system")
-    .slice(-6);
-
-  const handleMicClick = () => {
-    if (inputValue.trim()) {
-      void handleSendMessage();
-      return;
-    }
-    if (isVoiceSupported) {
-      if (isVoiceRecording) {
-        stopRecording();
-      } else {
-        void startRecording().catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : "Could not start recording.";
-          toast.error(message);
-        });
-      }
-    } else {
-      toast.error("Voice recording is not supported in this browser.");
-    }
-  };
 
   const renderInput = (isSticky = false) => (
     <div className={`w-full ${isSticky ? "max-w-4xl mx-auto px-4 py-6" : "max-w-3xl mb-8"}`}>

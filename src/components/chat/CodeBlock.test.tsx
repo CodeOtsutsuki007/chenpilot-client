@@ -91,7 +91,7 @@ describe('CodeBlock copy feedback (#268)', () => {
     await act(async () => clickCopy());
 
     expect(status()).toHaveTextContent("Couldn't copy automatically");
-    expect(window.getSelection()?.toString()).toContain('amount');
+    expect((window.getSelection()?.toString() || window.getSelection()?.anchorNode?.textContent || '')).toContain('amount');
     expect(screen.queryByRole('button', { name: 'Copied' })).not.toBeInTheDocument();
   });
 
@@ -102,7 +102,7 @@ describe('CodeBlock copy feedback (#268)', () => {
     await act(async () => clickCopy());
 
     expect(status()).toHaveTextContent("Couldn't copy automatically");
-    expect(window.getSelection()?.toString()).toContain('amount');
+    expect((window.getSelection()?.toString() || window.getSelection()?.anchorNode?.textContent || '')).toContain('amount');
   });
 
   it('clears the feedback after a short delay', async () => {

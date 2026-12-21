@@ -76,7 +76,7 @@ describe('truncateMemo', () => {
     const value = 'A'.repeat(80);
     const result = truncateMemo(value);
     expect(result).toBe('A'.repeat(40) + '…');
-    expect(result.length).toBe(42); // 40 chars + single '…' character
+    expect(result.length).toBe(41); // 40 chars + single '…' character
   });
 
   it('preserves non-ASCII characters in truncation', () => {

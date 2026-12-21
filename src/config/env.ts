@@ -17,6 +17,7 @@ export const PUBLIC_ENV_KEYS = [
   'NEXT_PUBLIC_ENABLE_REAL_TIME_UPDATES',
   'NEXT_PUBLIC_ENABLE_AGENT_STREAMING',
   'NEXT_PUBLIC_LOG_LEVEL',
+  'NEXT_PUBLIC_REQUEST_TIMING_ENABLED',
   'NEXT_PUBLIC_ENABLE_AGENT_LOGGING',
   'NEXT_PUBLIC_LOG_AGENT_CONTENT',
   'NEXT_PUBLIC_SOCKET_URL',
@@ -271,25 +272,6 @@ if (typeof window === 'undefined') {
   validateEnv();
   validateApiBaseUrl();
   validatePublicUrlEnvironment();
-}
-
-/**
- * Returns the Horizon proxy base URL.
- *
- * `window.location.origin` is only available in the browser, so it cannot be
- * read at module-initialisation time (the `env` object is frozen once the
- * module is imported). This function defers the read to the call site so it
- * always reflects the real origin in the browser and safely falls back to the
- * relative path `/horizon` during server-side rendering or in restricted
- * environments (e.g. WebViews that expose no `window`).
- *
- * @returns Absolute Horizon proxy URL in the browser; relative path on the server.
- */
-export function getHorizonProxyUrl(): string {
-  if (typeof window !== 'undefined') {
-    return `${window.location.origin}/horizon`;
-  }
-  return '/horizon';
 }
 
 /**

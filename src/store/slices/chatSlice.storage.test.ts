@@ -23,7 +23,7 @@ describe('chat storage quota handling', () => {
 
     const originalSetItem = Storage.prototype.setItem;
     let quotaAttempted = false;
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (key: string, value: string) {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
       if (key === 'messageQueue' && !quotaAttempted) {
         quotaAttempted = true;
         throw new DOMException('QuotaExceededError', 'QuotaExceededError');
@@ -51,7 +51,7 @@ describe('chat storage quota handling', () => {
 
     const originalSetItem = Storage.prototype.setItem;
     let quotaAttempted = false;
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (key: string, value: string) {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
       if (key === 'chat_history' && !quotaAttempted) {
         quotaAttempted = true;
         throw new DOMException('QuotaExceededError', 'QuotaExceededError');

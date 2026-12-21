@@ -1,5 +1,3 @@
-
-import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
 import {
   AccountStatus,
@@ -8,7 +6,6 @@ import {
   AccountState,
   Trustline,
   AddTrustlineRequest,
-  TransactionFilters,
 } from "@/types";
 import { horizonFetch } from "@/utils/horizonFetch";
 import apiService from "@/services/api";
@@ -46,19 +43,6 @@ import {
   parseBackendResponse,
   stellarTransactionResponseSchema,
 } from "@/utils/validation";
-
-export type { TransactionFilters };
-
-export const initialFilters: TransactionFilters = {
-  type: "all",
-  asset: "all",
-  direction: "all",
-  startDate: "",
-  endDate: "",
-};
-
-type NetworkHealthStatus = "healthy" | "degraded" | "down" | "unknown";
-type AccountSyncState = "synced" | "syncing" | "desynced";
 
 const initialState: AccountState = {
   status: null,
@@ -113,7 +97,12 @@ export const getAccountStatus = createAsyncThunk(
 );
 
 export const getBalance = createAsyncThunk("account/getBalance", async () => {
-  return "1000000000000000000";
+  return {
+    hasBalance: true,
+    balance: "1000",
+    required: "1",
+    nativeBalance: "1000",
+  } satisfies WalletBalance;
 });
 
 export const getStellarNetworkStatus = createAsyncThunk(
@@ -589,17 +578,6 @@ const accountSlice = createSlice({
         updatedAt: at,
       });
     },
-    setTransactionFilter: (
-      state,
-      action: PayloadAction<Partial<TransactionFilters>>,
-    ) => {
-      // Note: Filters are managed in component state, this is for consistency
-      // Can be used for persisting filters to Redux if needed in future
-    },
-    clearTransactionFilters: (state) => {
-      // Note: Filters are managed in component state, this is for consistency
-      // Can be used for persisting filters to Redux if needed in future
-    },
   },
 
   extraReducers: (builder) => {
@@ -933,9 +911,6 @@ const accountSlice = createSlice({
   },
 });
 
-
-export const { clearError, updateAccountStatus, updateBalance, clearAccount, setTransactionFilter, clearTransactionFilters } =
-  accountSlice.actions;
 
 export const {
   clearError,
