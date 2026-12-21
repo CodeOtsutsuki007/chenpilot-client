@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { PAYMENT_DRAFTS_STORAGE_KEY } from '@/utils/format';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 
@@ -170,6 +171,63 @@ useEffect(() => {
     wasOfflineRef.current = false;
   }, [isOnline, hasPaymentDraft]);
 
+  // Restore incomplete payment draft on mount
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(PAYMENT_DRAFTS_STORAGE_KEY);
+      if (raw) {
+        const draft = JSON.parse(raw);
+        if (draft && typeof draft === 'object') {
+          if (draft.recipientAddress) setValue('recipientAddress', draft.recipientAddress);
+          if (draft.amount) setValue('amount', draft.amount);
+          if (draft.tokenType) setValue('tokenType', draft.tokenType);
+          if (draft.memoType) setValue('memoType', draft.memoType);
+          if (draft.memo) setValue('memo', draft.memo);
+          if (draft.recipientAddress && senderAddress) {
+            setIsSelfTransfer(normalizeAddress(draft.recipientAddress) === normalizeAddress(senderAddress));
+          }
+        }
+      }
+    } catch {
+      // Ignore storage read failures
+    }
+  }, [setValue, senderAddress]);
+
+  // Save payment draft across sessions on field changes (excluding signing material)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        if (hasPaymentDraft) {
+          const draftData = {
+            recipientAddress: watchedRecipient,
+            amount: watchedAmount,
+            tokenType: watchedToken,
+            memoType: watchedMemoType,
+            memo: watchedMemo,
+            updatedAt: Date.now(),
+          };
+          localStorage.setItem(PAYMENT_DRAFTS_STORAGE_KEY, JSON.stringify(draftData));
+        } else {
+          localStorage.removeItem(PAYMENT_DRAFTS_STORAGE_KEY);
+        }
+      } catch {
+        // Ignore storage write failures
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [watchedRecipient, watchedAmount, watchedToken, watchedMemoType, watchedMemo, hasPaymentDraft]);
+
+  useEffect(() => {
+    if (!isOnline) {
+      wasOfflineRef.current = true;
+      return;
+    }
+    if (wasOfflineRef.current && hasPaymentDraft) {
+      setRetryAvailable(true);
+    }
+    wasOfflineRef.current = false;
+  }, [isOnline, hasPaymentDraft]);
+
 
 
   const applyContactSelection = (contact: ContactSelection) => {
@@ -188,7 +246,7 @@ useEffect(() => {
       setValue('memoType', 'none');
     }
   };
-  const applyPaymentUri = (value: string) => {
+const applyPaymentUri = (value: string) => {
     const parsed = parseStellarPaymentUri(value);
     if (!parsed.ok) {
       const messages: Record<string, string> = {
@@ -217,7 +275,6 @@ useEffect(() => {
     // Apply only once when the route supplies a payment URI.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPaymentUri]);
-
   // Preselect contact when initialContactId is provided and contacts are loaded
   useEffect(() => {
     if (!initialContactId || contacts.length === 0 || selectedContact) return;

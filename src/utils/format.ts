@@ -20,6 +20,11 @@ function resolveFormatLocale(
 /**
  * Standard asset decimal precisions on Stellar and supported networks.
  */
+export const PAYMENT_DRAFTS_STORAGE_KEY = "chenpilot_payment_drafts_v1";
+
+/**
+ * Standard asset decimal precisions on Stellar and supported networks.
+ */
 export const ASSET_PRECISION: Record<string, number> = {
   XLM: 7,
   USDC: 7,
