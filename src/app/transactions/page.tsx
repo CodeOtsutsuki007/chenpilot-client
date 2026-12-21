@@ -115,6 +115,7 @@ export default function TransactionsPage() {
     status: 'all',
     startDate: '',
     endDate: '',
+    accountAddress: 'all',
   });
 
   const language = useSelector((state: RootState) => state.ui?.language) as Language | undefined;
@@ -198,12 +199,24 @@ export default function TransactionsPage() {
       status: 'all',
       startDate: '',
       endDate: '',
+      accountAddress: 'all',
     });
     dispatch(clearTransactionFilters());
     setCurrentPage(1);
   };
 
   const filteredTransactions = transactions.transactions.filter((tx) => {
+    if (filters.accountAddress !== 'all') {
+      const account = filters.accountAddress.toUpperCase();
+      const source = tx.source_account?.toUpperCase();
+      const operationsMatch = tx.operations.some((operation) =>
+        operation.source_account?.toUpperCase() === account ||
+        operation.from?.toUpperCase() === account ||
+        operation.to?.toUpperCase() === account,
+      );
+      if (source !== account && !operationsMatch) return false;
+    }
+
     if (filters.status !== 'all') {
       const txStatus = tx.status || (tx.successful ? 'success' : 'failed');
       if (txStatus !== filters.status) return false;
@@ -212,6 +225,11 @@ export default function TransactionsPage() {
     if (filters.type !== 'all' && tx.operations.length > 0) {
       const mainOpType = tx.operations[0].type;
       if (mainOpType !== filters.type) return false;
+    }
+
+    if (filters.direction !== 'all') {
+      const txDirection = tx.direction || 'unknown';
+      if (txDirection !== filters.direction) return false;
     }
 
     if (filters.asset !== 'all' && tx.operations.length > 0) {
@@ -233,6 +251,22 @@ export default function TransactionsPage() {
     }
 
     return true;
+  });
+
+  const transactionSummary = filteredTransactions.reduce((summary, tx) => {
+    const status = tx.status || (tx.successful ? 'success' : 'failed');
+    summary.counts[status] = (summary.counts[status] ?? 0) + 1;
+    tx.operations.forEach((operation) => {
+      if (!operation.amount) return;
+      const asset = operation.asset || operation.asset_code || 'XLM';
+      const amount = Number(operation.amount);
+      if (!Number.isFinite(amount)) return;
+      summary.assets[asset] = (summary.assets[asset] ?? 0) + amount;
+    });
+    return summary;
+  }, {
+    counts: {} as Record<string, number>,
+    assets: {} as Record<string, number>,
   });
 
   if (transactions.isLoading) {
@@ -326,6 +360,7 @@ export default function TransactionsPage() {
       <div className="mb-6">
         <TransactionFilters
           filters={filters}
+          activeAccountAddress={status?.publicKey ?? status?.address ?? null}
           onFilterChange={handleFilterChange}
           onClearFilters={handleClearFilters}
         />
@@ -359,6 +394,31 @@ export default function TransactionsPage() {
           {transactions.isRefreshing ? "Refreshing" : "Refresh"}
         </Button>
       </div>
+
+      <Card className="mb-4">
+        <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Account summary</h2>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          {filters.accountAddress === 'all'
+            ? 'All wallet accounts'
+            : `Wallet account ${filters.accountAddress.slice(0, 8)}…`} · Selected period
+        </p>
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div><p className="text-xs text-gray-500">Transactions</p><p className="font-semibold text-gray-900 dark:text-white">{filteredTransactions.length}</p></div>
+          <div><p className="text-xs text-gray-500">Success</p><p className="font-semibold text-emerald-600">{transactionSummary.counts.success ?? 0}</p></div>
+          <div><p className="text-xs text-gray-500">Pending</p><p className="font-semibold text-amber-600">{transactionSummary.counts.pending ?? 0}</p></div>
+          <div><p className="text-xs text-gray-500">Failed</p><p className="font-semibold text-red-600">{transactionSummary.counts.failed ?? 0}</p></div>
+        </div>
+        {Object.keys(transactionSummary.assets).length > 0 && (
+          <p className="mt-3 text-[11px] text-gray-500 dark:text-gray-400">Operation amount totals, kept separate by asset:</p>
+          <div className="mt-2 flex flex-wrap gap-2" aria-label="Asset totals">
+            {Object.entries(transactionSummary.assets).map(([asset, amount]) => (
+              <span key={asset} className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-700 dark:text-gray-300">
+                {amount.toLocaleString()} {asset}
+              </span>
+            ))}
+          </div>
+        )}
+      </Card>
 
       {transactions.refreshError && (
         <Card className="mb-4 border-red-200 dark:border-red-900">

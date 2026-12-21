@@ -11,6 +11,7 @@ describe('TransactionFilters Component', () => {
     status: 'all',
     startDate: '',
     endDate: '',
+    accountAddress: 'all',
   };
 
   const mockOnFilterChange = vi.fn();
@@ -29,6 +30,19 @@ describe('TransactionFilters Component', () => {
     expect(screen.getByDisplayValue('all assets')).toBeInTheDocument();
     expect(screen.getByDisplayValue('all directions')).toBeInTheDocument();
     expect(screen.getByDisplayValue('all statuses')).toBeInTheDocument();
+  });
+
+  it('offers the active wallet account without mixing it with unknown accounts', () => {
+    render(
+      <TransactionFilters
+        filters={{ ...mockFilters, accountAddress: 'GACTIVE' }}
+        activeAccountAddress="GACTIVE"
+        onFilterChange={mockOnFilterChange}
+        onClearFilters={mockOnClearFilters}
+      />,
+    );
+
+    expect(screen.getByRole('combobox', { name: 'Wallet account' })).toHaveValue('GACTIVE');
   });
 
   it('renders status filter dropdown with correct options', () => {
@@ -93,6 +107,7 @@ describe('TransactionFilters Component', () => {
       status: 'pending',
       startDate: '2024-01-01',
       endDate: '2024-01-31',
+      accountAddress: 'all',
     };
 
     render(
@@ -127,6 +142,7 @@ describe('TransactionFilters Component', () => {
       status: 'failed',
       startDate: '',
       endDate: '',
+      accountAddress: 'all',
     };
 
     render(

@@ -21,6 +21,7 @@ export interface TransactionFilters {
   status: string;      // 'success' | 'pending' | 'failed' | 'all'
   startDate: string;   // ISO string or YYYY-MM-DD
   endDate: string;     // ISO string or YYYY-MM-DD
+  accountAddress: string;
 }
 
 type NetworkHealthStatus = "healthy" | "degraded" | "down" | "unknown";
@@ -33,6 +34,7 @@ const initialFilters: TransactionFilters = {
   status: 'all',
   startDate: '',
   endDate: '',
+  accountAddress: 'all',
 };
 
 import {
@@ -53,8 +55,10 @@ export const initialFilters: TransactionFilters = {
   type: "all",
   asset: "all",
   direction: "all",
+  status: "all",
   startDate: "",
   endDate: "",
+  accountAddress: "all",
 };
 
 type NetworkHealthStatus = "healthy" | "degraded" | "down" | "unknown";

@@ -665,8 +665,10 @@ export interface TransactionFilters {
   type: string;
   asset: string;
   direction: string;
+  status: string;
   startDate: string;
   endDate: string;
+  accountAddress: string;
 }
 
 export interface AccountState {

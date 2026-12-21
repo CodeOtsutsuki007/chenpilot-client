@@ -127,6 +127,8 @@ describe('#344 — SendPaymentForm Component & Conditional Memo UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Review Payment|Send Payment/i }));
 
+    expect(await screen.findByText(/Payment quote validity/i)).toBeInTheDocument();
+    expect(screen.getByText(/Expires in 5:00|Expires in 4:/)).toBeInTheDocument();
     const confirmButton = await screen.findByRole('button', { name: /Confirm and send/i });
     fireEvent.click(confirmButton);
 
