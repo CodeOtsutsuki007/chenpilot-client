@@ -248,6 +248,60 @@ export function formatTransactionFee(
 }
 
 /**
+ * Return a stable calendar-day key for a transaction timestamp.
+ *
+ * The key is built from calendar parts in the same timezone used by the
+ * transaction table. It is deliberately independent of the display locale so
+ * locale changes never alter grouping identity.
+ */
+export function getTransactionCalendarDateKey(
+  date: string | Date | number | null | undefined,
+  timeZone: string = "UTC",
+): string | null {
+  if (date === null || date === undefined || date === "") return null;
+
+  const dateObj = typeof date === "string" || typeof date === "number" ? new Date(date) : date;
+  if (Number.isNaN(dateObj.getTime())) return null;
+
+  const parts = new Intl.DateTimeFormat("en-US", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone,
+  }).formatToParts(dateObj);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  const year = values.year;
+  const month = values.month;
+  const day = values.day;
+
+  if (!year || !month || !day) return null;
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Format a transaction date-group heading with the user's date locale and the
+ * same UTC-by-default timezone policy as individual transaction timestamps.
+ */
+export function formatTransactionDateGroupHeading(
+  date: string | Date | number | null | undefined,
+  options?: FormatDateOptions,
+): string {
+  if (date === null || date === undefined || date === "") return "Date unavailable";
+
+  const dateObj = typeof date === "string" || typeof date === "number" ? new Date(date) : date;
+  if (Number.isNaN(dateObj.getTime())) return "Date unavailable";
+
+  const locale = resolveFormatLocale("date", options);
+  return new Intl.DateTimeFormat(locale, {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    timeZone: options?.timeZone || "UTC",
+  }).format(dateObj);
+}
+
+/**
  * Format a transaction timestamp using the application's selected locale and consistent UTC timezone.
  *
  * @param date - Date object, ISO 8601 string, or timestamp.
