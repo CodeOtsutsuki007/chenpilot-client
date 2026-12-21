@@ -298,11 +298,10 @@ export default function TransactionDetailsDrawer({
   };
 
   const toggleReceiptField = (field: TransactionReceiptField, checked: boolean) => {
-    setSelectedReceiptFields((current) =>
-      checked
-        ? current.includes(field) ? current : [...current, field]
-        : current.filter((value) => value !== field),
-    );
+    setSelectedReceiptFields((current) => {
+      if (!checked) return current.filter((value) => value !== field);
+      return current.includes(field) ? current : [...current, field];
+    });
   };
 
   return (
