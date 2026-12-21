@@ -3,7 +3,10 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { blockRealNetwork } from '@/test/networkGuard';
 
 const { state, dispatch, sendImpl } = vi.hoisted(() => ({
-  state: { chat: { isOnline: false, messageQueue: [] as Array<{ id: string; query: string; timestamp: string }>, error: null } },
+  state: {
+    chat: { isOnline: false, messageQueue: [] as Array<{ id: string; query: string; timestamp: string }>, error: null },
+    auth: { user: { id: 'user-1' } },
+  },
   dispatch: vi.fn(),
   sendImpl: vi.fn(),
 }));
@@ -42,6 +45,7 @@ describe('useOfflineQueue replay (#290)', () => {
     });
     state.chat.isOnline = false;
     state.chat.messageQueue = [];
+    localStorage.setItem('offlineQueueOwnerId', 'user-1');
   });
 
   afterEach(() => {

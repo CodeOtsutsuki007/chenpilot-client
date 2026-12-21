@@ -435,20 +435,6 @@ class AgentService {
    * or null when nothing answered.
    */
   async healthCheck(): Promise<AgentHealthCheck> {
-    try {
-      // Since the experimental backend doesn't have a /health endpoint,
-      // we'll try to make a simple request to test connectivity
-      // We'll use a HEAD request to avoid authentication issues
-      await this.api.request({
-        method: 'HEAD',
-        url: '/',
-        timeout: 5000
-      });
-      
-      this.isConnected = true;
-    } catch {
-      this.isConnected = false;
-    }
     const timestamp = () => new Date().toISOString();
     const finish = (result: AgentHealthCheck): AgentHealthCheck => {
       this.isConnected = result.status !== 'unhealthy';
@@ -468,7 +454,7 @@ class AgentService {
         healthEndpointSupported: true,
         responseTimeMs: health.elapsedMs,
         services: {
-          agent: { status: status === 'healthy' ? 'up' : status === 'degraded' ? 'degraded' : 'down', responseTime: health.elapsedMs },
+          agent: { status: status === 'healthy' ? 'up' : status === 'degraded' ? 'degraded' : 'down', responseTime: health.elapsedMs ?? undefined },
         },
       });
     }
@@ -483,7 +469,7 @@ class AgentService {
           probe: 'connectivity',
           healthEndpointSupported: false,
           responseTimeMs: probe.elapsedMs,
-          services: { agent: { status: 'up', responseTime: probe.elapsedMs } },
+          services: { agent: { status: 'up', responseTime: probe.elapsedMs ?? undefined } },
         });
       }
       return finish(outage(timestamp(), 'connectivity', false, probe));
@@ -500,7 +486,7 @@ class AgentService {
         healthEndpointSupported: true,
         responseTimeMs: health.elapsedMs,
         reason: status === 'unhealthy' ? 'server_error' : undefined,
-        services: { agent: { status: status === 'degraded' ? 'degraded' : 'down', responseTime: health.elapsedMs } },
+        services: { agent: { status: status === 'degraded' ? 'degraded' : 'down', responseTime: health.elapsedMs ?? undefined } },
       });
     }
 

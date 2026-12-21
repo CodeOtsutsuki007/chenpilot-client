@@ -46,8 +46,8 @@ function ConsumerComponent() {
 const createStore = (theme: 'light' | 'dark' = 'dark', language: 'en' | 'ar' | 'es' | 'fr' = 'en', userId: string | null = null) =>
   configureStore({
     reducer: {
-      ui: uiReducer,
-      auth: authReducer,
+      ui: uiReducer as any, // eslint-disable-line @typescript-eslint/no-explicit-any
+      auth: authReducer as any, // eslint-disable-line @typescript-eslint/no-explicit-any
     },
     preloadedState: {
       ui: {
@@ -118,8 +118,8 @@ describe('Providers SSR and Hydration (#305)', () => {
   });
 
   const assertNoHydrationWarnings = () => {
-    const errorCalls = consoleErrorSpy.mock.calls.map((c) => String(c[0]));
-    const warnCalls = consoleWarnSpy.mock.calls.map((c) => String(c[0]));
+    const errorCalls = consoleErrorSpy.mock.calls.map((c: unknown[]) => String(c[0]));
+    const warnCalls = consoleWarnSpy.mock.calls.map((c: unknown[]) => String(c[0]));
     const allMessages = [...errorCalls, ...warnCalls].join('\n');
 
     expect(allMessages).not.toMatch(/hydration/i);

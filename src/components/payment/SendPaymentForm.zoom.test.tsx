@@ -43,11 +43,11 @@ describe('globals.css — zoom/text-scaling utilities (#313)', () => {
 
   it('sets overflow-x: hidden on html element', () => {
     // Match "html {" block containing overflow-x: hidden
-    expect(globalsCss).toMatch(/html\s*\{[^}]*overflow-x:\s*hidden/s);
+    expect(globalsCss).toMatch(/html\s*\{[^}]*overflow-x:\s*hidden/);
   });
 
   it('sets overflow-x: hidden on body element', () => {
-    expect(globalsCss).toMatch(/body\s*\{[^}]*overflow-x:\s*hidden/s);
+    expect(globalsCss).toMatch(/body\s*\{[^}]*overflow-x:\s*hidden/);
   });
 });
 

@@ -45,6 +45,15 @@ export const STORAGE_INVENTORY: readonly StorageKeyInfo[] = [
     contents: 'Session expiry timestamp shared across tabs',
   },
   {
+    key: 'trusted_session_labels',
+    area: 'localStorage',
+    owner: 'src/utils/sessionLabels.ts',
+    lifetime: 'Until logout or label removal',
+    userScoped: true,
+    sensitivity: 'personal',
+    contents: 'User-defined labels keyed by server session id; no additional device metadata',
+  },
+  {
     key: 'refresh_token',
     area: 'localStorage',
     owner: 'src/services/api.ts (legacy; never written, only removed)',
@@ -117,6 +126,15 @@ export const STORAGE_INVENTORY: readonly StorageKeyInfo[] = [
     contents: 'Must never hold MFA recovery codes; also cleared from sessionStorage',
   },
   {
+    key: 'mfa_recovery_acknowledged',
+    area: 'localStorage',
+    owner: 'src/utils/recoveryReadiness.ts',
+    lifetime: 'Until logout or new recovery-code generation',
+    userScoped: true,
+    sensitivity: 'personal',
+    contents: 'Boolean acknowledgement that the user saved recovery codes; never contains codes',
+  },
+  {
     key: 'notification_history',
     area: 'localStorage',
     owner: 'src/store/slices/uiSlice.ts',
@@ -128,11 +146,20 @@ export const STORAGE_INVENTORY: readonly StorageKeyInfo[] = [
   {
     key: 'theme',
     area: 'localStorage',
-    owner: 'src/store/slices/uiSlice.ts, src/components/providers/ThemeProvider.tsx',
+    owner: 'src/store/slices/uiSlice.ts, src/components/providers/ThemeProvider.tsx, src/lib/theme.ts',
     lifetime: 'Persistent device preference',
     userScoped: false,
     sensitivity: 'preference',
     contents: 'light | dark',
+  },
+  {
+    key: 'hidden-wallet-assets',
+    area: 'localStorage',
+    owner: 'src/components/dashboard/TrustlinesPanel.tsx',
+    lifetime: 'Persistent device preference',
+    userScoped: false,
+    sensitivity: 'preference',
+    contents: 'JSON list of wallet asset identifiers hidden by the user',
   },
   {
     key: 'language_by_user',

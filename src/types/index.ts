@@ -164,24 +164,29 @@ export interface Contact {
   defaultMemoType?: ContactMemoType;
   /** Optional alternate names used when searching for a saved contact. */
   aliases?: string[];
+  /** Optional list of user-defined labels or tags attached to this contact (#639). */
+  labels?: string[];
 }
 
 export interface CreateContactRequest {
   name: string;
   address: string;
-  tokenType: TokenType;
+  tokenType: TokenType | "STRK";
   defaultMemo?: string;
   defaultMemoType?: ContactMemoType;
   note?: string;
   aliases?: string[];
+  labels?: string[];
 }
 
 export interface UpdateContactRequest {
   name?: string;
   address?: string;
-  tokenType?: TokenType;
+  tokenType?: TokenType | "STRK";
   defaultMemo?: string;
   defaultMemoType?: ContactMemoType;
+  note?: string;
+
 }
 
 /**
@@ -296,6 +301,17 @@ export interface StellarOperation {
   to?: string;
   source_account: string;
   direction?: TransactionDirection;
+  starting_balance?: string;
+  limit?: string;
+  buying_asset_code?: string;
+  selling_asset_code?: string;
+  offer_id?: string;
+  account?: string;
+  trustor?: string;
+  authorize?: boolean;
+  bump?: string;
+  function_type?: string;
+  parameters?: Record<string, unknown>;
 }
 
 export interface StellarTransaction {
@@ -320,7 +336,6 @@ export interface StellarTransaction {
    */
   memo_type?: "text" | "id" | "hash" | "return";
   direction?: TransactionDirection;
-  memo?: string;
 }
 
 /**
@@ -423,6 +438,8 @@ export interface ChatMessage {
   messageType?: MessageType;
   content: string;
   timestamp: string;
+  /** Timestamp of the latest local edit; `timestamp` remains the original sent time. */
+  editedAt?: string;
   serverTimestamp?: number | string;
   parentId?: string;
   threadId?: string;
@@ -524,6 +541,8 @@ export interface Conversation {
   participants?: ConversationParticipant[];
   /** System events such as renames and membership changes (#672). */
   activity?: ConversationActivityEvent[];
+  /** Source point for a locally created branch (#664). */
+  branchedFrom?: { conversationId: string; messageId: string };
 }
 
 /** Role of a conversation participant (#671). Unknown backend roles fall back to `member`. */
@@ -713,6 +732,8 @@ export interface ContactsState {
     update: Record<string, string>;
     delete: Record<string, string>;
   };
+  /** Contacts optimistically removed pending backend confirmation (undo window). */
+  pendingDeletion: Contact[];
 }
 
 export interface ChatState {
@@ -765,6 +786,7 @@ export interface ButtonProps {
   onClick?: () => void;
   type?: "button" | "submit" | "reset";
   className?: string;
+  title?: string;
 }
 
 export interface InputProps
@@ -787,7 +809,7 @@ export interface ModalProps {
   danger?: boolean;
 }
 
-export interface CardProps {
+export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   title?: string;
   subtitle?: string;
   children: React.ReactNode;
@@ -996,7 +1018,7 @@ export interface ContactPickerState {
 }
 
 export interface ContactPickerProps {
-  contacts: Contact[];
+  contacts: Array<Contact | ContactSelection>;
   onSelect: (contact: ContactSelection) => void;
   onClose: () => void;
   isOpen: boolean;

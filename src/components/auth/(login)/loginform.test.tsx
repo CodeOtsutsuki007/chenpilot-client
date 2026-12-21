@@ -24,6 +24,8 @@ vi.mock('@/store', () => ({
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/auth/login',
 }));
 
 vi.mock('react-hot-toast', () => ({

@@ -8,8 +8,7 @@ import {
   startNewChat,
   loadChatHistory,
   loadConversationsLocally,
-deleteConversation,
-  restoreConversation,
+
   setCurrentConversation,
 } from "@/store/slices/chatSlice";
 import { RecentlyDeletedConversations } from "@/components/chat/RecentlyDeletedConversations";
@@ -28,6 +27,7 @@ import { X, Menu, PanelLeft, Plus, Bell } from "lucide-react";
 import { cn } from "@/utils/cn";
 import Image from "next/image";
 import { toggleNotificationHistory } from "@/store/slices/uiSlice";
+import { useChatSearch } from "@/hooks/useChatSearch";
 
 interface ChatLayoutProps {
   children: React.ReactNode;
@@ -41,6 +41,8 @@ export function ChatLayout({ children }: ChatLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [accountSwitchConfirmationOpen, setAccountSwitchConfirmationOpen] = useState(false);
+  const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
   // Conversation awaiting delete confirmation (#269)
   const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string } | null>(null);
   // Conversations that can still be restored (#673)
@@ -106,7 +108,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
   }, [pathname, isSearchOpen, openSearch, closeSearch, searchInputRef]);
 
   // Get chat history from Redux store
-  const { chatHistory, currentConversation, conversations, messages } = useAppSelector(
+  const { chatHistory, currentConversation, conversations, messages = [] } = useAppSelector(
     (state) => state.chat,
   );
   const notifications = useAppSelector((state) => state.ui.notifications) || [];
@@ -215,10 +217,16 @@ const handlePurgeChat = (conversationId: string) => {
     setProfileMenuOpen(false);
   };
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
+    setAccountSwitchConfirmationOpen(true);
+  };
+
+  const confirmAccountSwitch = async () => {
+    if (isSwitchingAccount) return;
+    setIsSwitchingAccount(true);
     try {
       await dispatch(logout()).unwrap();
-      toast.success("Successfully logged out!");
+      toast.success("Signed out. You can now sign in to another account.");
       router.push("/auth/login");
     } catch (error: unknown) {
       const errorMessage =
@@ -226,6 +234,9 @@ const handlePurgeChat = (conversationId: string) => {
           ? error.message
           : String(error || "Logout failed");
       toast.error(errorMessage);
+    } finally {
+      setIsSwitchingAccount(false);
+      setAccountSwitchConfirmationOpen(false);
     }
   };
 
@@ -353,6 +364,23 @@ const handlePurgeChat = (conversationId: string) => {
             {!sidebarCollapsed && (
               <div className="flex items-center space-x-1">
                 <button
+                  data-testid="desktop-notifications-button"
+                  onClick={() => dispatch(toggleNotificationHistory())}
+                  aria-label="View notification history"
+                  className="relative p-2 text-[#C4B5FD] hover:bg-gray-800/50 rounded transition-colors"
+                  title="Notification history"
+                >
+                  <Bell className="h-5 w-5" />
+                  {unreadCount > 0 && (
+                    <span
+                      data-testid="desktop-unread-badge"
+                      className="absolute top-1 right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-purple-500 text-[9px] font-bold text-white"
+                    >
+                      {unreadCount > 9 ? "9+" : unreadCount}
+                    </span>
+                  )}
+                </button>
+                <button
                   data-testid="collapse-sidebar-button"
                   onClick={toggleSidebar}
                   className="hidden lg:flex p-2 text-[#C4B5FD] hover:bg-gray-800/50 rounded transition-colors"
@@ -371,35 +399,6 @@ const handlePurgeChat = (conversationId: string) => {
                   }}
                   className="lg:hidden text-gray-400 hover:text-white"
                   aria-label="Close navigation menu"
-                >
-                  <X className="h-5 w-5" />
-                </Button>
-              </div>
-            </div>
-
-            {!sidebarCollapsed && (
-              <div className="absolute top-4 right-4 flex items-center space-x-1">
-                <button
-                  data-testid="desktop-notifications-button"
-                  onClick={() => dispatch(toggleNotificationHistory())}
-                  aria-label="View notification history"
-                  className="relative p-2 text-[#C4B5FD] hover:bg-gray-800/50 rounded transition-colors"
-                  title="Notification history"
-                >
-                  <Bell className="h-5 w-5" />
-                  {unreadCount > 0 && (
-                    <span
-                      data-testid="desktop-unread-badge"
-                      className="absolute top-1 right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-purple-500 text-[9px] font-bold text-white"
-                    >
-                      {unreadCount > 9 ? "9+" : unreadCount}
-                    </span>
-                  )}
-                </button>
-                <button
-                  onClick={toggleSidebar}
-                  className="p-2 text-[#C4B5FD] hover:bg-gray-800/50 rounded transition-colors"
-                  title="Collapse sidebar"
                 >
                   <X className="h-5 w-5" />
                 </Button>
@@ -495,7 +494,7 @@ const handlePurgeChat = (conversationId: string) => {
                 )}
                 title={sidebarCollapsed ? user?.name || user?.email : undefined}
                 aria-expanded={profileMenuOpen}
-                aria-label="User profile menu"
+                aria-label={`User profile menu — ${user?.name || user?.email || "user"}`}
               >
                 <div className="flex items-center space-x-3">
                   <div className="w-8 h-8 bg-gray-600 rounded-full flex items-center justify-center">
@@ -524,60 +523,45 @@ const handlePurgeChat = (conversationId: string) => {
                   ))}
               </button>
 
-{/* Profile Menu Dropdown */}
-{profileMenuOpen && !sidebarCollapsed && (
-  <div className="absolute bottom-full left-0 right-0 mb-2 bg-gray-800/95 backdrop-blur-sm rounded-xl shadow-2xl border border-gray-700 overflow-hidden">
-    {profileMenuItems.map((item) => {
-      const active = isNavItemActive(item.href);
+            {/* Profile Menu Dropdown */}
+            {profileMenuOpen && !sidebarCollapsed && (
+              <div className="absolute bottom-full left-0 right-0 mb-2 bg-gray-800/95 backdrop-blur-sm rounded-xl shadow-2xl border border-gray-700 overflow-hidden">
+                {profileMenuItems.map((item) => {
+                  const active = isNavItemActive(item.href);
 
-      return (
-        <button
-          key={item.name}
-          onClick={() => handleNavigation(item.href)}
-          aria-current={active ? "page" : undefined}
-          className={cn(
-            "w-full flex items-center space-x-3 px-4 py-3 text-sm transition-all duration-200",
-            active
-              ? "bg-purple-700/40 text-white font-medium border-l-2 border-purple-400"
-              : "text-gray-200 hover:bg-gray-700/50",
-          )}
-        >
-          <span>{item.name}</span>
-        </button>
-      );
-    })}
-
-    <div className="border-t border-gray-700">
-      <button
-        onClick={handleLogout}
-        className="w-full flex items-center space-x-3 px-4 py-3 text-sm text-red-400 hover:bg-red-900/20 transition-all duration-200"
-      >
-        {/* Preserve the existing logout button contents here */}
-      </button>
-    </div>
-  </div>
-)}
-                      >
-                        <span>Sign Out</span>
-                      </button>
-                    );
-                  })}
-                  <div className="border-t border-gray-700">
-                    <div className="flex items-center justify-between px-4 py-3">
-                      <span className="text-sm text-gray-200">Theme</span>
-                      <ThemeToggle />
-                    </div>
-                  </div>
-                  <div className="border-t border-gray-700">
+                  return (
                     <button
-                      onClick={handleLogout}
-                      className="w-full flex items-center space-x-3 px-4 py-3 text-sm text-red-400 hover:bg-red-900/20 transition-all duration-200"
+                      key={item.name}
+                      onClick={() => handleNavigation(item.href)}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "w-full flex items-center space-x-3 px-4 py-3 text-sm transition-all duration-200",
+                        active
+                          ? "bg-purple-700/40 text-white font-medium border-l-2 border-purple-400"
+                          : "text-gray-200 hover:bg-gray-700/50",
+                      )}
                     >
-                      <span>Sign Out</span>
+                      <span>{item.name}</span>
                     </button>
+                  );
+                })}
+
+                <div className="border-t border-gray-700">
+                  <div className="flex items-center justify-between px-4 py-3">
+                    <span className="text-sm text-gray-200">Theme</span>
+                    <ThemeToggle />
                   </div>
                 </div>
-              )}
+                <div className="border-t border-gray-700">
+                  <button
+                    onClick={handleLogout}
+                    className="w-full flex items-center space-x-3 px-4 py-3 text-sm text-red-400 hover:bg-red-900/20 transition-all duration-200"
+                  >
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              </div>
+            )}
             </div>
           </div>
         </div>
@@ -600,6 +584,51 @@ const handlePurgeChat = (conversationId: string) => {
         onConfirm={confirmDeleteChat}
         onCancel={() => setPendingDelete(null)}
       />
+      {accountSwitchConfirmationOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isSwitchingAccount) {
+              setAccountSwitchConfirmationOpen(false);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="account-switch-title"
+            className="w-full max-w-md rounded-lg border border-gray-700 bg-gray-900 p-6 text-white shadow-xl"
+          >
+            <h2 id="account-switch-title" className="mb-3 text-lg font-semibold">
+              Switch signed-in account?
+            </h2>
+            <p className="text-sm text-gray-300">Active profile: {user?.name || "Unknown"} ({user?.email || "unknown account"})</p>
+            <p className="mt-1 break-all font-mono text-xs text-gray-400">
+              Wallet: {user?.publicKey ? `${user.publicKey.slice(0, 8)}...${user.publicKey.slice(-5)}` : "Unavailable"}
+            </p>
+            <p className="mt-3 text-sm text-gray-400">
+              Switching signs out this profile and clears its saved app data on this device. It does not transfer funds or change the wallet on-chain.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                variant="ghost"
+                disabled={isSwitchingAccount}
+                onClick={() => setAccountSwitchConfirmationOpen(false)}
+              >
+                Stay signed in
+              </Button>
+              <Button
+                variant="primary"
+                disabled={isSwitchingAccount}
+                onClick={() => void confirmAccountSwitch()}
+              >
+                {isSwitchingAccount ? "Signing out..." : "Sign out and switch"}
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

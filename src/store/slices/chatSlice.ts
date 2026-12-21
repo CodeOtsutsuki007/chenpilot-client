@@ -1,28 +1,14 @@
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
+import { enableMapSet } from "immer";
 import { logger } from "../../utils/logger";
-import { ChatMessage, Conversation, MessageFeedback } from "@/types";
+import { ChatMessage, Conversation, MessageFeedback, ChatHistoryStatus, ThreadState } from "@/types";
 import { AgentQueryResponse } from "@/types/agent";
+import type { AgentCapabilitiesResult } from "@/types/agent";
 import apiService from "@/services/api";
 import { logout } from "./authSlice";
 import { clearChatDraft } from "@/utils/format";
 import { VOICE_MESSAGE } from "@/constants";
-import {
-  CONVERSATION_DELETED,
-  cancelConversationRequests,
-  isConversationDeleted,
-  trackConversationRequest,
-  unmarkConversationDeleted,
-} from "@/store/conversationRequests";
-import { stashDeletedConversation, takeRecentlyDeleted } from "@/utils/recentlyDeleted";
-import { normalizeSourceReferences } from "@/utils/sourceReferences";
-import { getResponseStyle, toResponseStyleRequest } from "@/utils/responseStyle";
-import { CONTINUE_PROMPT, appendContinuation, isTruncatedResult } from "@/utils/responseContinuation";
-import {
-  addResponseVersion,
-  selectResponseVersion,
-  syncActiveVersion,
-} from "@/utils/responseVersions";
-import { mergeToolActivity, type ToolActivityItem } from "@/utils/toolActivity";
+
 
 // ─── Voice message payload ────────────────────────────────────────────────────
 export interface SendVoiceMessagePayload {
@@ -43,7 +29,7 @@ interface ChatState {
   agentStatus: {
     isConnected: boolean;
     lastHealthCheck: string | null;
-    capabilities: AgentCapabilities | null;
+    capabilities: AgentCapabilitiesResult | null;
   };
   chatHistory: { [conversationId: string]: ChatMessage[] };
   tags: { [userId: string]: string[] };
@@ -70,6 +56,8 @@ interface ChatState {
   historyHasMore: boolean;
   isLoadingOlderHistory: boolean;
   olderHistoryError: string | null;
+  /** Currently open message thread panel state (#044). */
+  activeThread: ThreadState | null;
 }
 
 const initialState: ChatState = {
@@ -102,6 +90,7 @@ const initialState: ChatState = {
   historyHasMore: false,
   isLoadingOlderHistory: false,
   olderHistoryError: null,
+  activeThread: null,
 };
 
 const DEFAULT_CONVERSATION_TITLE = "New Chat";
@@ -605,18 +594,21 @@ export const sendMessage = createAsyncThunk(
       // Create user message representation with updated serverTimestamp and success status.
       // Adopt the server id when the backend returns one (#266).
       const serverId = response.result.userMessageId;
+      const userMessageTimestamp = new Date(clientTimestamp).toISOString();
+      const agentMessageTimestamp = new Date(serverTimestamp).toISOString();
+
       const userMessage: ChatMessage = {
         id: serverId ?? tempId,
         type: 'user',
         content: query,
-        timestamp: messageTimestamp,
-        serverTimestamp: serverTimestampMs,
+        timestamp: userMessageTimestamp,
+        serverTimestamp,
         metadata: {
           status: 'success',
           delivery: 'sent',
           serverId,
           clientTimestamp: clientTimestamp,
-          serverTimestamp: serverTimestampMs,
+          serverTimestamp,
           optimisticId: tempId,
           tempId,
         },
@@ -626,8 +618,8 @@ export const sendMessage = createAsyncThunk(
         id: `msg_agent_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
         type: "agent",
         content,
-        timestamp: messageTimestamp,
-        serverTimestamp: serverTimestampMs,
+        timestamp: agentMessageTimestamp,
+        serverTimestamp,
         metadata: {
           status: 'success',
           success: response.result.success,
@@ -663,103 +655,7 @@ export const sendMessage = createAsyncThunk(
 
 export const regenerateLastResponse = createAsyncThunk(
   "chat/regenerateLastResponse",
-  async (
-    arg: { actionConfirmed?: boolean } | void,
-    { getState, rejectWithValue, signal },
-  ) => {
-    const state = getState() as { chat: ChatState; auth: { user?: { id?: string } | null } };
-    if (state.chat.currentConversation && state.chat.currentConversation.isActive === false) {
-      return rejectWithValue("inactive");
-    }
-    const messages: ChatMessage[] = state.chat.messages;
-    const lastAgent = [...messages].reverse().find((message) => message.type === "agent");
-    if (!lastAgent) {
-      return rejectWithValue("no agent message");
-    }
-    const agentIndex = messages.findIndex((message) => message.id === lastAgent.id);
-    const precedingUser = [...messages.slice(0, agentIndex)]
-      .reverse()
-      .find((message) => message.type === "user");
-    if (!precedingUser) {
-      return rejectWithValue("no user message");
-    }
-    const userId = state.auth.user?.id;
-    if (!userId) {
-      return rejectWithValue("User not authenticated");
-    }
-    try {
-      const response = await apiService.queryAgent(
-        {
-          userId,
-          query: String(precedingUser.content),
-          responseStyle: toResponseStyleRequest(getResponseStyle(state.chat.currentConversation?.id)),
-          // Regenerating re-runs the prompt, so a state-changing prompt needs confirming again (#680)
-          ...(arg && arg.actionConfirmed ? { actionConfirmed: true } : {}),
-        },
-        { signal },
-      );
-      return {
-        agentId: lastAgent.id,
-        content: response.result.data,
-        response,
-      };
-    } catch (error: unknown) {
-      if (signal.aborted || isAbortError(error)) {
-        return rejectWithValue(ABORT_ERROR);
-      }
-      return rejectWithValue(
-        error instanceof Error ? error.message : "Failed to regenerate message",
-      );
-    }
-  },
-  // Checked before `pending` is dispatched: inside the payload creator the request's own
-  // pending action has already set `isLoading`, so the check would always fail.
-  { condition: (_arg, { getState }) => !isChatBusy(getState()) },
-);
 
-/**
- * Continue a reply the backend reported as truncated (#677). Sends a short continuation
- * instruction that references the truncated reply's request id; the original prompt is not
- * resent and no user message is added. The continuation is appended to the same reply.
- */
-export const continueResponse = createAsyncThunk(
-  "chat/continueResponse",
-  async (messageId: string, { getState, rejectWithValue, signal, requestId }) => {
-    const state = getState() as { chat: ChatState; auth: { user?: { id?: string } | null } };
-    const message = state.chat.messages.find((m) => m.id === messageId);
-    if (!message || message.type !== "agent" || !message.metadata?.truncated) {
-      return rejectWithValue("not continuable");
-    }
-    const previousRequestId = message.metadata.requestId;
-    if (!previousRequestId) {
-      return rejectWithValue("not continuable");
-    }
-    const userId = state.auth.user?.id;
-    if (!userId) {
-      return rejectWithValue("User not authenticated");
-    }
-    try {
-      const response = await apiService.queryAgent(
-        {
-          userId,
-          query: CONTINUE_PROMPT,
-          clientRequestId: `agent_continue_${requestId}`,
-          continuation: { requestId: previousRequestId },
-        },
-        { signal },
-      );
-      if (response.result.success === false || typeof response.result.data !== "string") {
-        return rejectWithValue(response.result.error || "Could not continue the response");
-      }
-      return { messageId, response };
-    } catch (error: unknown) {
-      if (signal.aborted || isAbortError(error)) {
-        return rejectWithValue(ABORT_ERROR);
-      }
-      return rejectWithValue(getErrorMessage(error, "Could not continue the response"));
-    }
-  },
-  { condition: (_arg, { getState }) => !isChatBusy(getState()) },
 );
 
 // ─── sendVoiceMessage thunk ───────────────────────────────────────────────────
@@ -768,10 +664,6 @@ export const sendVoiceMessage = createAsyncThunk(
   'chat/sendVoiceMessage',
   async (payload: SendVoiceMessagePayload, { getState, rejectWithValue }) => {
     const state = getState() as ChatThunkState;
-
-    if (state.chat.isLoading || state.chat.isTyping) {
-      return rejectWithValue('A message is already in progress');
-    }
 
     const userId = state.auth.user?.id;
     if (!userId) {
@@ -848,6 +740,13 @@ export const sendVoiceMessage = createAsyncThunk(
     }
 
     return { conversation, voiceMessage, agentMessage };
+  },
+  {
+    // Runs before `pending` flips isLoading/isTyping, so the busy guard sees real state
+    condition: (_: SendVoiceMessagePayload, { getState }) => {
+      const state = getState() as ChatThunkState;
+      return !(state.chat.isLoading || state.chat.isTyping);
+    },
   },
 );
 
@@ -929,6 +828,7 @@ const chatSlice = createSlice({
           ...action.payload.updates,
         };
         state.messages = sortMessagesChronologically(state.messages);
+        persistCurrentHistory(state);
       }
     },
     setMessageFeedback: (
@@ -956,7 +856,7 @@ const chatSlice = createSlice({
       action: PayloadAction<{
         isConnected: boolean;
         lastHealthCheck: string | null;
-        capabilities?: AgentCapabilities | null;
+        capabilities?: AgentCapabilitiesResult | null;
       }>,
     ) => {
       state.agentStatus = { ...state.agentStatus, ...action.payload };
@@ -1092,10 +992,11 @@ const chatSlice = createSlice({
     loadConversationsLocally: (state) => {
       if (typeof window !== "undefined") {
         try {
-          const conversations = JSON.parse(localStorage.getItem("conversations") || "[]");
+          const rawConversations = localStorage.getItem("conversations");
+          const conversations = rawConversations ? JSON.parse(rawConversations) : [];
           const history = JSON.parse(localStorage.getItem("chat_history") || "{}");
-          state.conversations = Array.isArray(conversations)
-            ? conversations.map((conversation: Conversation) => {
+          if (Array.isArray(conversations)) {
+            state.conversations = conversations.map((conversation: Conversation) => {
               const messages = conversation.messages || history[conversation.id] || [];
               const firstUserMessage = messages.find(
                 (message: ChatMessage) => message.type === "user",
@@ -1106,9 +1007,12 @@ const chatSlice = createSlice({
                   title: generateConversationTitle(firstUserMessage.content),
                 }
                 : conversation;
-            })
-            : [];
-          localStorage.setItem("conversations", JSON.stringify(state.conversations));
+            });
+            localStorage.setItem("conversations", JSON.stringify(state.conversations));
+          } else {
+            localStorage.removeItem("conversations");
+            state.conversations = [];
+          }
         } catch {
           logger.warn('[loadConversationsLocally] Malformed JSON in localStorage key "conversations"; clearing key and recovering to empty list.');
           localStorage.removeItem("conversations");
@@ -1450,6 +1354,29 @@ const chatSlice = createSlice({
       // Add the server version and resort
       state.messages.push(serverMessage);
       state.messages = sortMessagesByTimestamp(state.messages);
+    },
+    openThread: (state, action: PayloadAction<string>) => {
+      state.activeThread = {
+        rootMessageId: action.payload,
+        replies: [],
+        isTyping: false,
+      };
+    },
+    closeThread: (state) => {
+      state.activeThread = null;
+    },
+    addReply: (state, action: PayloadAction<ChatMessage>) => {
+      if (!state.activeThread) return;
+      state.activeThread.replies.push(action.payload);
+      const rootMessage = state.messages.find(
+        (message) => message.id === state.activeThread?.rootMessageId,
+      );
+      if (rootMessage) {
+        rootMessage.replyCount = (rootMessage.replyCount ?? 0) + 1;
+      }
+    },
+    setThreadTyping: (state, action: PayloadAction<boolean>) => {
+      if (state.activeThread) state.activeThread.isTyping = action.payload;
     },
   },
   extraReducers: (builder) => {
@@ -1806,7 +1733,7 @@ const chatSlice = createSlice({
       .addCase(regenerateLastResponse.rejected, (state, action) => {
         state.isLoading = false;
         state.isTyping = false;
-        if (action.payload === ABORT_ERROR || action.payload === "busy" || action.payload === "inactive") {
+        if (action.payload === ABORT_ERROR || action.payload === "busy" || action.payload === "inactive" || action.meta.condition) {
           state.error = null;
           return;
         }
@@ -1878,7 +1805,7 @@ const chatSlice = createSlice({
       })
       .addCase(sendVoiceMessage.rejected, (state, action) => {
         state.isLoading = false;
-        state.error = action.payload as string;
+        state.error = action.meta.condition ? null : (action.payload as string);
       });
   },
 });
@@ -1926,5 +1853,9 @@ export const {
   toolActivityUpdate,
   setActiveResponseVersion,
   mergeSyncedMessages,
+  openThread,
+  closeThread,
+  addReply,
+  setThreadTyping,
 } = chatSlice.actions;
 export default chatSlice.reducer;

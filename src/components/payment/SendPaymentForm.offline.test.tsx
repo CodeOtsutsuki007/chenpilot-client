@@ -35,7 +35,7 @@ describe('SendPaymentForm offline behavior', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
       recipientAddress: address,
       amount: '1',
-    })));
+    }), expect.any(String)));
     expect((screen.getByPlaceholderText('0.00') as HTMLInputElement).value).toBe('1');
     expect((screen.getByPlaceholderText('GABCD1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890') as HTMLInputElement).value).toBe(address);
   });

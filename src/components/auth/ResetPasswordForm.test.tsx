@@ -24,10 +24,10 @@ describe("ResetPasswordForm", () => {
 
     render(<ResetPasswordForm token="expired-token" />);
     fireEvent.change(screen.getByLabelText("New password"), {
-      target: { value: "StrongPass1" },
+      target: { value: "StrongPass1!" },
     });
     fireEvent.change(screen.getByLabelText("Confirm new password"), {
-      target: { value: "StrongPass1" },
+      target: { value: "StrongPass1!" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Update password" }));
 
@@ -38,7 +38,7 @@ describe("ResetPasswordForm", () => {
     );
     expect(authService.resetPassword).toHaveBeenCalledWith(
       "expired-token",
-      "StrongPass1",
+      "StrongPass1!",
     );
   });
   it("removes the one-time token from the URL after successful reset", async () => {
@@ -48,8 +48,8 @@ describe("ResetPasswordForm", () => {
     });
     const replaceState = vi.spyOn(window.history, "replaceState");
     render(<ResetPasswordForm token="one-time-secret" />);
-    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "StrongPass1" } });
-    fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "StrongPass1" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "StrongPass1!" } });
+    fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "StrongPass1!" } });
     fireEvent.click(screen.getByRole("button", { name: "Update password" }));
 
     expect(await screen.findByText("Password updated")).toBeInTheDocument();

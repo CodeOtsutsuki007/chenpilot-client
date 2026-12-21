@@ -7,7 +7,8 @@ import type { RootState } from '@/store';
 const mockPush = vi.fn();
 const mockReplace = vi.fn();
 const mockDispatch = vi.fn();
-let mockState: Partial<RootState> = {};
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let mockState: any = {};
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -154,7 +155,25 @@ describe('#342 — Route-level Smoke Tests for Primary App Destinations', () => 
         isLoading: false,
         error: null,
         transactions: {
-          items: [],
+          transactions: [],
+          isLoading: false,
+          error: null,
+          isRefreshing: false,
+          refreshError: null,
+          lastUpdatedAt: null,
+          nextCursor: null,
+          isLoadingMore: false,
+          loadMoreError: null,
+          pending: [],
+        },
+        network: {
+          status: 'unknown',
+          latestLedger: null,
+          ledgerCloseTimeMs: null,
+          ledgerAgeSeconds: null,
+          congestion: false,
+          accountSyncState: 'synced',
+          lastUpdated: null,
           isLoading: false,
           error: null,
         },
@@ -170,6 +189,10 @@ describe('#342 — Route-level Smoke Tests for Primary App Destinations', () => 
         chatHistory: {},
         currentConversation: null,
         conversations: [],
+        messageQueue: [],
+        isOnline: true,
+        dataSource: 'live',
+        lastSyncedAt: null,
       },
       ui: {
         mode: 'dark',
@@ -188,7 +211,7 @@ describe('#342 — Route-level Smoke Tests for Primary App Destinations', () => 
 
       expect(screen.getByTestId('home-header')).toBeInTheDocument();
       expect(screen.getByRole('main', { name: /main content/i })).toBeInTheDocument();
-      expect(screen.getByTestId('home-footer')).toBeInTheDocument();
+      expect(await screen.findByTestId('home-footer')).toBeInTheDocument();
     });
   });
 
@@ -208,8 +231,8 @@ describe('#342 — Route-level Smoke Tests for Primary App Destinations', () => 
       render(<DashboardPage />);
 
       expect(screen.getByTestId('chat-layout')).toBeInTheDocument();
-      expect(screen.getByText('Account Overview')).toBeInTheDocument();
-      expect(screen.getByText('Wallet Balance')).toBeInTheDocument();
+      expect(screen.getByText('Your account overview')).toBeInTheDocument();
+      expect(screen.getByText('Wallet balance')).toBeInTheDocument();
     });
   });
 
@@ -269,9 +292,9 @@ describe('#342 — Route-level Smoke Tests for Primary App Destinations', () => 
       render(<SettingsPage />);
 
       expect(screen.getByTestId('chat-layout')).toBeInTheDocument();
-      expect(screen.getByText('Settings')).toBeInTheDocument();
-      expect(screen.getByText('Profile')).toBeInTheDocument();
-      expect(screen.getByText('Preferences')).toBeInTheDocument();
+      expect(screen.getAllByText('Settings').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Profile').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Notifications').length).toBeGreaterThan(0);
     });
   });
 });

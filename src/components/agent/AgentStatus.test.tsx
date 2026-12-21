@@ -77,7 +77,8 @@ describe('AgentStatus capability states (#270)', () => {
     const now = Date.parse('2026-10-21T10:00:00Z');
     expect(capabilityNotice(result({ fetchedAt: '2026-10-21T09:00:00Z' }), now)).toMatch(/out of date/);
     expect(capabilityNotice(result({ fetchedAt: '2026-10-21T09:59:00Z' }), now)).toBeNull();
-
+  });
+});
 
 const unavailable: AgentStatusType = {
   isOnline: true,

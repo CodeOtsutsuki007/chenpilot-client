@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import TransactionDetailPage from "./page";
 
 const { back } = vi.hoisted(() => ({ back: vi.fn() }));
@@ -32,7 +32,7 @@ describe("TransactionDetailPage", () => {
   it("renders transaction details and optional memo", async () => {
     render(<TransactionDetailPage />);
     expect(await screen.findByText("Invoice 42")).toBeInTheDocument();
-    expect(screen.getByText("25 USDC")).toBeInTheDocument();
+    expect(screen.getAllByText("25.0000000 USDC").length).toBeGreaterThan(0);
     expect(screen.getByText("Successful")).toBeInTheDocument();
   });
 

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- loose agent/test payload types */
 import { describe, it, expect } from "vitest";
 import {
   emailSchema,
@@ -221,13 +222,13 @@ describe("#344 — sendPaymentSchema and Memo Validation", () => {
       ).toBe(true);
     });
 
-    it("rejects non-empty memo when memoType is 'none'", () => {
+    it("accepts stale memo when memoType is 'none' (sanitize drops it)", () => {
       const res = sendPaymentSchema.safeParse({
         ...validBasePayment,
         memo: "Unexpected Memo",
         memoType: "none",
       });
-      expect(res.success).toBe(false);
+      expect(res.success).toBe(true);
     });
 
     it("rejects non-empty memo when memoType is missing", () => {

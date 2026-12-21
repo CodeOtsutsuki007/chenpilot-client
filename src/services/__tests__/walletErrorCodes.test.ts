@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { AgentOperationStatus } from '@/types/agent';
 import type { AxiosError } from 'axios';
 
 // auth.service imports api at module load; that constructor reads localStorage,
@@ -91,7 +92,7 @@ describe('#544 — agent errorKind codes', () => {
 });
 
 describe('#544 — agent operation status codes', () => {
-  const status = (value: string) => ({ requestId: 'req_1', status: value });
+  const status = (value: string) => ({ requestId: 'req_1', status: value }) as AgentOperationStatus;
 
   it.each([
     ['not_found', 'retry'],

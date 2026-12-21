@@ -26,10 +26,10 @@ describe('TransactionFilters Component', () => {
       />
     );
 
-    expect(screen.getByDisplayValue('all types')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('all assets')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('all directions')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('all statuses')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('All types')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('All assets')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('All directions')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('All statuses')).toBeInTheDocument();
   });
 
   it('offers the active wallet account without mixing it with unknown accounts', () => {
@@ -54,9 +54,8 @@ describe('TransactionFilters Component', () => {
       />
     );
 
-    const statusSelects = screen.getAllByDisplayValue(/all statuses|Success|Pending|Failed/);
-    const statusSelect = statusSelects.find(el => el.getAttribute('value') === 'all');
-    
+    const statusSelect = screen.getByDisplayValue('All statuses');
+
     expect(statusSelect).toBeInTheDocument();
     
     const options = statusSelect?.querySelectorAll('option');
@@ -72,7 +71,7 @@ describe('TransactionFilters Component', () => {
       />
     );
 
-    const statusSelects = screen.getAllByDisplayValue('all statuses');
+    const statusSelects = screen.getAllByDisplayValue('All statuses');
     const statusSelect = statusSelects[0] as HTMLSelectElement;
     
     fireEvent.change(statusSelect, { target: { value: 'pending' } });
@@ -89,7 +88,7 @@ describe('TransactionFilters Component', () => {
       />
     );
 
-    const statusSelects = screen.getAllByDisplayValue('all statuses');
+    const statusSelects = screen.getAllByDisplayValue('All statuses');
     const statusSelect = statusSelects[0] as HTMLSelectElement;
     
     const options = Array.from(statusSelect.options).map(o => o.value);
@@ -171,7 +170,7 @@ describe('TransactionFilters Component', () => {
         />
       );
 
-      const statusSelects = screen.getAllByDisplayValue('all statuses');
+      const statusSelects = screen.getAllByDisplayValue('All statuses');
       const statusSelect = statusSelects[0] as HTMLSelectElement;
       
       fireEvent.change(statusSelect, { target: { value: status } });

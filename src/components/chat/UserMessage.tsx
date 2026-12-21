@@ -5,12 +5,14 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   AlertCircle,
+  Bookmark,
   Check,
   Check as CheckIcon,
   Clock,
   CloudOff,
   Copy,
   Edit2,
+  GitBranch,
   MessageSquare,
   RefreshCw,
   X,
@@ -20,6 +22,7 @@ import type { ChatMessage } from "@/types";
 import { canRetry, getDeliveryState } from "@/store/messageDelivery";
 import VoiceMessagePlayer from "@/components/chat/VoiceMessagePlayer";
 import { MessageTranslation } from "./MessageTranslation";
+import { isMessageWithinEditWindow } from "@/utils/messageEditing";
 
 interface UserMessageProps {
   message: ChatMessage;
@@ -28,6 +31,9 @@ interface UserMessageProps {
   onReply?: (messageId: string) => void;
   /** Resend a message that failed to reach the service (#266). */
   onRetry?: (message: ChatMessage) => void;
+  isBookmarked?: boolean;
+  onToggleBookmark?: (message: ChatMessage) => void;
+  onBranch?: (messageId: string) => void;
 }
 
 const markdownComponents: Components = {
@@ -63,6 +69,9 @@ export default function UserMessage({
   onEdit,
   onReply,
   onRetry,
+  isBookmarked = false,
+  onToggleBookmark,
+  onBranch,
 }: UserMessageProps) {
   const { pendingMessages } = useAppSelector((state) => state.chat);
   const delivery = getDeliveryState(message);
@@ -93,7 +102,7 @@ export default function UserMessage({
 
   const handleSaveEdit = () => {
     const updatedContent = editContent.trim();
-    if (updatedContent && updatedContent !== contentText) {
+    if (canEdit && updatedContent && updatedContent !== contentText) {
       onEdit?.(message.id, updatedContent);
     }
     setIsEditing(false);
@@ -114,6 +123,14 @@ export default function UserMessage({
   };
 
   const isVoice = message.messageType === "voice" && Boolean(message.voice);
+  const canEdit = Boolean(
+    onEdit &&
+      !isVoice &&
+      !isPending &&
+      !isQueued &&
+      !isFailed &&
+      isMessageWithinEditWindow(message),
+  );
 
   return (
     <div className="flex flex-col items-end">
@@ -205,7 +222,7 @@ export default function UserMessage({
         )}
 
         {!isEditing && (
-          <div className="absolute right-2 top-2 flex items-center space-x-1 opacity-0 transition-opacity group-hover:opacity-100">
+          <div className="absolute right-2 top-2 flex items-center space-x-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
             <button
               type="button"
               onClick={() => void handleCopy()}
@@ -219,7 +236,7 @@ export default function UserMessage({
                 <Copy aria-hidden="true" className="h-4 w-4" />
               )}
             </button>
-            {onEdit && !isVoice && (
+            {canEdit && (
               <button
                 type="button"
                 onClick={() => {
@@ -231,6 +248,29 @@ export default function UserMessage({
                 aria-label="Edit message"
               >
                 <Edit2 aria-hidden="true" className="h-4 w-4" />
+              </button>
+            )}
+            {onToggleBookmark && (
+              <button
+                type="button"
+                onClick={() => onToggleBookmark(message)}
+                className={`p-1 transition-colors ${isBookmarked ? "text-amber-300" : "text-gray-300 hover:text-white"}`}
+                title={isBookmarked ? "Remove saved message" : "Save message"}
+                aria-label={isBookmarked ? "Remove saved message" : "Save message"}
+                aria-pressed={isBookmarked}
+              >
+                <Bookmark aria-hidden="true" className={`h-4 w-4 ${isBookmarked ? "fill-current" : ""}`} />
+              </button>
+            )}
+            {onBranch && (
+              <button
+                type="button"
+                onClick={() => onBranch(message.id)}
+                className="p-1 text-gray-300 transition-colors hover:text-white"
+                title="Branch from this message"
+                aria-label="Branch from this message"
+              >
+                <GitBranch aria-hidden="true" className="h-4 w-4" />
               </button>
             )}
             {onReply && (
@@ -245,6 +285,16 @@ export default function UserMessage({
               </button>
             )}
           </div>
+        )}
+        {message.editedAt && !isEditing && (
+          <p className="mt-2 text-right text-[11px] text-purple-100/70">
+            <time
+              dateTime={message.editedAt}
+              title={`Originally sent ${new Date(message.timestamp).toLocaleString()}`}
+            >
+              Edited · originally sent {new Date(message.timestamp).toLocaleString()}
+            </time>
+          </p>
         )}
       </div>
       {!!message.replyCount && message.replyCount > 0 && (

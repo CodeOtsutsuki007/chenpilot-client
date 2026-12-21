@@ -4,7 +4,7 @@ import chatReducer, { fetchChatHistory, mergeSyncedMessages, setOnlineStatus, ad
 import apiService from '@/services/api';
 import { describeLastSynced } from '@/components/chat/OfflineIndicator';
 
-vi.mock('@/services/api', () => ({ default: { getChatHistory: vi.fn(), queryAgent: vi.fn() } }));
+vi.mock('@/services/api', () => ({ default: { getChatHistory: vi.fn(), queryAgent: vi.fn(), setStore: vi.fn(), loadTokenFromStorage: vi.fn(), logout: vi.fn().mockResolvedValue(undefined), getMe: vi.fn(), refreshToken: vi.fn() } }));
 
 const createStore = () =>
   configureStore({

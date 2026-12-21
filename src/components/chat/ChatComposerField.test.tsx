@@ -25,6 +25,7 @@ function renderComposer(onSend = vi.fn()) {
 describe("ChatComposerField", () => {
     it("allows Shift+Enter to insert a newline and Enter to send", () => {
         const { onSend, textarea } = renderComposer();
+        (textarea as HTMLTextAreaElement).setSelectionRange(10, 10);
 
         fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
         expect(textarea).toHaveValue("first line\n");

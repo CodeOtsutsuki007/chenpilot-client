@@ -13,7 +13,8 @@ import {
   type PreferredLanguage,
 } from './languagePreference';
 
-export { Language, LANGUAGES, LANGUAGE_TO_LOCALE, getLocaleForLanguage };
+export type { Language };
+export { LANGUAGES, LANGUAGE_TO_LOCALE, getLocaleForLanguage };
 
 export function getLanguageDirection(lang: Language): 'ltr' | 'rtl' {
   const langData = LANGUAGES.find(l => l.code === lang);

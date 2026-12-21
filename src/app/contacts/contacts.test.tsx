@@ -8,18 +8,22 @@ vi.mock('@/components/layout/ChatLayout', () => ({
   ChatLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
-vi.mock('@/store/slices/contactsSlice', () => ({
-  getContacts: vi.fn(),
-  deleteContact: vi.fn(),
-}));
+vi.mock('@/store/slices/contactsSlice', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/store/slices/contactsSlice')>();
+  return {
+    ...actual,
+    getContacts: vi.fn(),
+    deleteContact: vi.fn(),
+  };
+});
 
 vi.mock('@/store', () => {
   let contacts: Contact[] = [];
   let isLoading = false;
   return {
     useAppDispatch: vi.fn(() => vi.fn(() => {
-      const p = Promise.resolve();
-      (p as { unwrap: () => Promise<void> }).unwrap = () => p;
+      const p = Promise.resolve() as Promise<void> & { unwrap: () => Promise<void> };
+      p.unwrap = () => p;
       return p;
     })),
     useAppSelector: vi.fn((cb: (state: { contacts: { list: Contact[]; isLoading: boolean }; auth: { isAuthenticated: boolean } }) => unknown) =>
@@ -45,10 +49,10 @@ import * as contactsStore from '@/store';
 
 const deleteContactMock = vi.mocked(deleteContact);
 const toastSuccess = vi.mocked(toast.success);
-const setContacts = contactsStore.__setContacts;
+const setContacts = (contactsStore as unknown as { __setContacts: (c: Contact[]) => void }).__setContacts;
 
 const renderPage = () => render(<ContactsPage />);
-const contact: Contact = { id: 'c1', name: 'Alice', address: 'G123', tokenType: 'STRK', createdAt: new Date().toISOString() };
+const contact: Contact = { id: 'c1', name: 'Alice', address: 'G123', tokenType: 'STRK', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
 
 beforeEach(() => {
   setContacts([contact]);
@@ -98,7 +102,7 @@ test('pressing Escape closes the delete modal without dispatching (keyboard canc
 test('clicking the backdrop closes the delete modal without dispatching', () => {
   renderPage();
   fireEvent.click(screen.getByRole('button', { name: /delete/i }));
-  const backdrop = document.querySelector('.fixed.inset-0.bg-black.bg-opacity-50');
+  const backdrop = document.querySelector('[data-testid="modal-backdrop"]');
   fireEvent.click(backdrop!);
   expect(deleteContactMock).not.toHaveBeenCalled();
   expect(screen.queryByRole('dialog', { hidden: false })).not.toBeInTheDocument();

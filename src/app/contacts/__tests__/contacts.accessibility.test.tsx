@@ -10,7 +10,7 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 
@@ -37,16 +37,35 @@ function makeStore(contacts = [mockContact()]) {
 }
 
 // Stub Next.js router
+const mockRouter = vi.hoisted(() => ({ push: vi.fn(), back: vi.fn(), replace: vi.fn() }));
+
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), back: vi.fn() }),
+  useRouter: () => mockRouter,
+  usePathname: () => '/contacts',
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 // Stub the Redux dispatch so async thunks don't fire real network calls
 vi.mock('@/store/slices/contactsSlice', () => ({
+  default: (state: unknown = {}) => state,
   getContacts: () => ({ type: 'contacts/getContacts/mock' }),
   createContact: () => ({ type: 'contacts/createContact/mock' }),
   updateContact: () => ({ type: 'contacts/updateContact/mock' }),
   deleteContact: () => ({ type: 'contacts/deleteContact/mock' }),
+  toggleFavorite: () => ({ type: 'contacts/toggleFavorite/mock' }),
+  optimisticToggleFavorite: () => ({ type: 'contacts/optimisticToggleFavorite/mock' }),
+  clearCreateError: () => ({ type: 'contacts/clearCreateError/mock' }),
+  clearUpdateError: () => ({ type: 'contacts/clearUpdateError/mock' }),
+  filterContacts: (contacts: Array<{ name: string; address: string; note?: string }>, term: string) => {
+    const normalized = term.trim().toLowerCase();
+    if (!normalized) return contacts;
+    return contacts.filter(
+      (contact) =>
+        contact.name.toLowerCase().includes(normalized) ||
+        contact.address.toLowerCase().includes(normalized) ||
+        (contact.note ?? '').toLowerCase().includes(normalized),
+    );
+  },
 }));
 
 // Stub layout to avoid deep dependency tree in tests

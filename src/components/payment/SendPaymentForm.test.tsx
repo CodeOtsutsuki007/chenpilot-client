@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import SendPaymentForm from './SendPaymentForm';
 import { PaymentOutcomeUnknownError } from '@/utils/paymentOutcome';
-import toast from 'react-hot-toast';
 
 vi.mock('react-hot-toast', () => ({
   default: {
@@ -19,7 +18,7 @@ describe('#344 — SendPaymentForm Component & Conditional Memo UI', () => {
       id: 'contact-alice',
       name: 'Alice',
       address: 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-      tokenType: 'USDC',
+      tokenType: 'USDC' as const,
     },
   ];
 

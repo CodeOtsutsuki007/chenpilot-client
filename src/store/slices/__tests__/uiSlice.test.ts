@@ -12,12 +12,9 @@ import uiReducer, {
   MAX_NOTIFICATION_HISTORY,
   NOTIFICATION_STORAGE_KEY,
   sanitizeNotificationForStorage,
-  loadPersistedNotifications,
-  savePersistedNotifications,
-  clearPersistedNotifications,
   NotificationItem,
 } from '../uiSlice';
-import { RETRY_POLICY } from '@/utils/retryUtils';
+import { RETRY_CONFIG } from '@/constants';
 
 describe('uiSlice notification history and retryStatus (#318)', () => {
   beforeEach(() => {
@@ -222,7 +219,7 @@ describe('uiSlice notification history and retryStatus (#318)', () => {
           nextRetryAt: 12345,
         }),
       );
-      expect(stateWithDefault.retryStatus?.maxAttempts).toBe(RETRY_POLICY.maxAttempts);
+      expect(stateWithDefault.retryStatus?.maxAttempts).toBe(RETRY_CONFIG.MAX_ATTEMPTS);
     });
 
     it('clears retryStatus back to null', () => {

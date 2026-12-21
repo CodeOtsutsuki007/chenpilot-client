@@ -7,11 +7,20 @@ import TrustlinesPanel from '../TrustlinesPanel';
 import accountReducer from '@/store/slices/accountSlice';
 import authReducer from '@/store/slices/authSlice';
 
+vi.mock('@/services/api', () => ({
+  default: {
+    fetchAccountTrustlines: vi.fn(async () => {
+      throw new Error('offline in test');
+    }),
+    setStore: vi.fn(),
+  },
+}));
+
 const createTestStore = (initialAccountState = {}) => {
   return configureStore({
     reducer: {
-      account: accountReducer,
-      auth: authReducer,
+      account: accountReducer as any, // eslint-disable-line @typescript-eslint/no-explicit-any
+      auth: authReducer as any, // eslint-disable-line @typescript-eslint/no-explicit-any
     },
     preloadedState: {
       auth: {
@@ -71,7 +80,7 @@ describe('TrustlinesPanel Component', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders the header and empty state when no trustlines are established', () => {
+  it('renders the header and empty state when no trustlines are established', async () => {
     const store = createTestStore();
     render(
       <Provider store={store}>
@@ -81,7 +90,7 @@ describe('TrustlinesPanel Component', () => {
 
     expect(screen.getByText('Asset Trustlines')).toBeDefined();
     expect(
-      screen.getByText('No Custom Trustlines Established')
+      await screen.findByText('No Custom Trustlines Established')
     ).toBeDefined();
   });
 

@@ -2,6 +2,92 @@ import { createSlice, PayloadAction, createAction } from "@reduxjs/toolkit";
 import { readActiveUserId, readLanguagePreference, saveLanguagePreference } from "@/lib/i18n/languagePreference";
 import { readSavedTheme, saveTheme } from "@/lib/theme";
 import { readTranslationLanguage, saveTranslationLanguage, TranslationLanguage } from "@/lib/translation";
+import { readLocalePreference, saveLocalePreference } from "@/lib/i18n/localePreference";
+import { RETRY_CONFIG } from "@/constants";
+
+// ─── Notification Types & Storage ─────────────────────────────────────────────
+
+export type NotificationCategory = "transaction" | "agent" | "system";
+
+export interface NotificationItem {
+  id: string;
+  type: "success" | "error" | "warning" | "info";
+  category: NotificationCategory;
+  title: string;
+  message: string;
+  timestamp: string;
+  read: boolean;
+  link?: string;
+  metadata?: {
+    status?: "pending" | "confirmed" | "failed" | "info";
+    transactionHash?: string;
+    conversationId?: string;
+  };
+}
+
+export const MAX_NOTIFICATION_HISTORY = 20;
+export const NOTIFICATION_STORAGE_KEY = "notification_history";
+
+/**
+ * Sanitizes notification before writing to browser storage.
+ * Strictly limits length and preserves only non-sensitive metadata (#318).
+ */
+export function sanitizeNotificationForStorage(item: NotificationItem): NotificationItem {
+  return {
+    id: String(item.id).slice(0, 100),
+    type: item.type || "info",
+    category: item.category || "system",
+    title: String(item.title || "").slice(0, 150),
+    message: String(item.message || "").slice(0, 500),
+    timestamp: item.timestamp || new Date().toISOString(),
+    read: Boolean(item.read),
+    link: item.link ? String(item.link).slice(0, 200) : undefined,
+    metadata: item.metadata
+      ? {
+          status: item.metadata.status,
+          transactionHash: item.metadata.transactionHash
+            ? String(item.metadata.transactionHash).slice(0, 100)
+            : undefined,
+          conversationId: item.metadata.conversationId
+            ? String(item.metadata.conversationId).slice(0, 100)
+            : undefined,
+        }
+      : undefined,
+  };
+}
+
+export function loadPersistedNotifications(): NotificationItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(NOTIFICATION_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.slice(0, MAX_NOTIFICATION_HISTORY).map(sanitizeNotificationForStorage);
+  } catch (error) {
+    console.warn("Failed to load notifications from storage:", error);
+    return [];
+  }
+}
+
+export function savePersistedNotifications(notifications: NotificationItem[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    const sanitized = notifications.slice(0, MAX_NOTIFICATION_HISTORY).map(sanitizeNotificationForStorage);
+    localStorage.setItem(NOTIFICATION_STORAGE_KEY, JSON.stringify(sanitized));
+  } catch (error) {
+    console.warn("Failed to save notifications to storage:", error);
+  }
+}
+
+export function clearPersistedNotifications(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(NOTIFICATION_STORAGE_KEY);
+  } catch (error) {
+    console.warn("Failed to clear notifications from storage:", error);
+  }
+}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -120,7 +206,7 @@ export const uiSlice = createSlice({
     ) => {
       state.retryStatus = {
         ...action.payload,
-        maxAttempts: action.payload.maxAttempts ?? RETRY_POLICY.maxAttempts,
+        maxAttempts: action.payload.maxAttempts ?? RETRY_CONFIG.MAX_ATTEMPTS,
       };
     },
     /**

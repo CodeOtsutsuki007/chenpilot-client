@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { dispatch, push, toastMock } = vi.hoisted(() => ({
+const { dispatch, push, replace, toastMock } = vi.hoisted(() => ({
   dispatch: vi.fn(),
   push: vi.fn(),
+  replace: vi.fn(),
   toastMock: { success: vi.fn(), error: vi.fn() },
 }));
 
@@ -11,7 +12,7 @@ vi.mock('@/store', () => ({
   useAppDispatch: () => dispatch,
   useAppSelector: (select: (state: unknown) => unknown) => select({ auth: { isLoading: false } }),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, replace }), useSearchParams: () => new URLSearchParams() }));
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 vi.mock('@/components/auth/GoogleSignIn', () => ({ GoogleSignInButton: () => null }));
 vi.mock('react-hot-toast', () => ({ default: toastMock }));

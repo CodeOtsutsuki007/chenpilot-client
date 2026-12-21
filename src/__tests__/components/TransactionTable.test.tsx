@@ -174,9 +174,9 @@ describe('TransactionTable Status Display', () => {
       />
     );
 
-    // Check that transaction hashes are displayed
+    // Check that transaction hashes are displayed (truncated via formatAddress)
     mockTransactions.forEach(tx => {
-      const truncatedHash = tx.hash.substring(0, 8);
+      const truncatedHash = `${tx.hash.substring(0, 6)}...${tx.hash.slice(-4)}`;
       expect(screen.getByText(truncatedHash)).toBeInTheDocument();
     });
   });

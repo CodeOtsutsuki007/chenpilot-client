@@ -2,6 +2,13 @@ import { io, Socket } from 'socket.io-client';
 import type { SocketConnectionState } from '@/types/socket';
 
 
+/** An event replayed from the backend after a reconnect (#277). */
+export interface MissedEvent {
+  event: string;
+  cursor: string;
+  data: unknown;
+}
+
 export interface MissedEventsPage {
   events: MissedEvent[];
   /** More events exist after this page. */
@@ -61,9 +68,22 @@ export interface SocketResyncState {
   error: string | null;
 }
 
+type SocketHandler = (...args: any[]) => void;
+
+interface RegisteredHandler {
+  socket: Socket;
+  event: string;
+  callback: SocketHandler;
+}
+
 export class SocketManager {
   private socket: Socket | null = null;
   private config: SocketConfig;
+  private reconnectAttempts = 0;
+  private eventQueue: Array<{ event: string; data?: any }> = [];
+  private queueEnabled: boolean;
+  private maxQueueSize: number;
+  private registeredHandlers: RegisteredHandler[] = [];
   private connectionState: SocketConnectionState = 'idle';
   private reconnectAttempt = 0;
   private maxReconnectAttempts = 5;
@@ -81,6 +101,41 @@ export class SocketManager {
     if (this.socket) {
       return this.socket;
     }
+
+    if (this.socket) {
+      this.removeRegisteredHandlers(this.socket);
+      this.socket.disconnect();
+    }
+
+    this.socket = io(this.config.url, this.config.options);
+
+    this.registerHandler('connect', (...args: any[]) => {
+      console.log('Socket connected:', this.socket?.id);
+      this.reconnectAttempts = 0;
+      this.flushQueue();
+    });
+
+    this.registerHandler('disconnect', (reason: any) => {
+      console.log('Socket disconnected:', reason);
+    });
+
+    this.registerHandler('connect_error', (error: any) => {
+      console.error('Socket connection error:', error);
+      this.reconnectAttempts++;
+    });
+
+    this.registerHandler('reconnect', (attemptNumber: any) => {
+      console.log('Socket reconnected after', attemptNumber, 'attempts');
+      this.reconnectAttempts = 0;
+      this.flushQueue();
+    });
+
+    this.registerHandler('reconnect_error', (error: any) => {
+      console.error('Socket reconnection error:', error);
+    });
+
+    this.registerHandler('reconnect_failed', () => {
+      console.error('Socket reconnection failed after', this.reconnectAttempts, 'attempts');
     this.setState('connecting', 0);
     this.socket = io(this.config.url, this.config.options);
 
@@ -121,7 +176,9 @@ export class SocketManager {
 
   public disconnect(): void {
     if (this.socket) {
-      this.socket.disconnect();
+      const socket = this.socket;
+      this.removeRegisteredHandlers(socket);
+      socket.disconnect();
       this.socket = null;
       }
     this.setState('disconnected', this.reconnectAttempt);
@@ -152,6 +209,11 @@ export class SocketManager {
     return this.connectionState;
   }
 
+  emit(event: string, data?: unknown): boolean {
+    if (this.socket?.connected) {
+      this.socket.emit(event, data);
+      return true;
+    }
   public getMaxReconnectAttempts(): number {
     return this.maxReconnectAttempts;
   }
@@ -191,6 +253,26 @@ export class SocketManager {
     this.socket?.on(event, callback);
   }
 
+  on(event: string, callback: (...args: unknown[]) => void): void {
+    if (this.socket) {
+      this.socket.on(event, callback);
+      this.registeredHandlers.push({
+        socket: this.socket,
+        event,
+        callback: callback as SocketHandler,
+      });
+    }
+  }
+
+  off(event: string, callback?: (...args: unknown[]) => void): void {
+    if (this.socket) {
+      this.socket.off(event, callback);
+      this.registeredHandlers = this.registeredHandlers.filter(
+        (handler) =>
+          handler.socket !== this.socket ||
+          handler.event !== event ||
+          (callback !== undefined && handler.callback !== callback),
+      );
   /**
    * Remove a specific event listener (preferred) or all listeners for `event` when `callback` is omitted.
    */
@@ -216,7 +298,7 @@ export class SocketManager {
     };
   }
 
-  public onResyncStateChange(_listener: (state: SocketResyncState) => void): () => void {
+
     return () => {};
   }
 
@@ -224,7 +306,9 @@ export class SocketManager {
     return Promise.resolve(0);
     }
 
-  public setLastCursor(_cursor: string | null): void {}
+  public setLastCursor(cursor: string | null): void {
+    void cursor;
+  }
         }
 
 let defaultManager: SocketManager | null = null;
@@ -236,6 +320,11 @@ export function initializeSocketManager(config: SocketConfig): SocketManager {
   return defaultManager;
 }
 
+export const initializeSocketManager = (config: SocketConfig): SocketManager => {
+  socketManagerInstance?.disconnect();
+  socketManagerInstance = new SocketManager(config);
+  return socketManagerInstance;
+};
 export function getSocketManager(): SocketManager | null {
   return defaultManager;
   }
