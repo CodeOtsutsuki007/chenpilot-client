@@ -154,14 +154,7 @@ useEffect(() => {
     wasOfflineRef.current = false;
   }, [isOnline, hasPaymentDraft]);
 
-  const memoTypeRegistration = register('memoType');
-  const handleMemoTypeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    memoTypeRegistration.onChange(e);
-    const val = e.target.value;
-    if (val === 'none') {
-      setValue('memo', '');
-    }
-  };
+
 
   const applyContactSelection = (contact: ContactSelection) => {
     setSelectedContact(contact);
@@ -261,7 +254,9 @@ useEffect(() => {
     // acknowledging. This is a UX safeguard only — the backend is the
     // authoritative check.
     if (isSelfTransfer && !selfTransferAcknowledged) {
-
+      return;
+    }
+    setReviewPayment(sanitizePaymentData(data));
     setIdempotencyKey(createPaymentIdempotencyKey());
     setPaymentError(null);
     setPaymentPhase('review');
@@ -814,7 +809,12 @@ useEffect(() => {
               <Button type="button" variant="ghost" onClick={closeReview} disabled={isBusy}>
                 Return to edit
               </Button>
-
+              <Button
+                type="button"
+                onClick={() => void confirmPayment()}
+                disabled={isBusy || !reviewPayment.fee || !reviewPayment.feeSource}
+              >
+                {isBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : null}
                 Confirm and send
               </Button>
             </div>

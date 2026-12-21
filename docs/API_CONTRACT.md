@@ -681,7 +681,10 @@ The admin audit screen (`/admin/audit`) is a privileged management surface for r
 - **Client-Side Role Checks Are Never Authorization:**
   Client-side state (such as `user.role` or Redux auth state) is advisory and used exclusively for UI feedback (e.g. navigation labels, role indicators). The backend authorization middleware is the sole authoritative gate. The frontend must always coordinate with the backend authorization contract by requesting `/audit` and evaluating server status codes. A client-side claim of admin status must never bypass server-side authorization.
 
-### Endpoints
+### Memo Requirements
+Destinations may specify whether a memo is strictly required or optional.
+
+## Endpoints
 
 | Endpoint | Request example | Success response example | UI surface / behavior |
 | --- | --- | --- | --- |
