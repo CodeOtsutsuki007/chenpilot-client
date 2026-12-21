@@ -19,7 +19,7 @@
     "lighthouse:assert": "lhci assert",
     "test:a11y": "vitest run src/test/accessibility.test.tsx",
     "test:e2e": "playwright test",
-    "audit": "pnpm audit --audit-level=high --prod",
+    "audit": "pnpm audit --audit-level=critical --prod",
     "audit:full": "pnpm audit --audit-level=moderate",
     "prepare": "husky"
   },

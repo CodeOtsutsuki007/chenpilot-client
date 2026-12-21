@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { ChatLayout } from '@/components/layout/ChatLayout';
+import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import {
   Users,
   Plus,
@@ -38,6 +39,7 @@ const MAX_CONTACT_IMPORT_SIZE_BYTES = 2 * 1024 * 1024;
 export default function ContactsPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
+  const isOnline = useOnlineStatus();
   const { isAuthenticated } = useAppSelector((state) => state.auth);
   const { list: contacts, isLoading } = useAppSelector((state) => state.contacts);
   
@@ -219,11 +221,10 @@ export default function ContactsPage() {
       ? 'No contacts found.'
       : `${filteredContacts.length} contact${filteredContacts.length !== 1 ? 's' : ''} found.`
     : '';
-  // ─── Loading gate ─────────────────────────────────────────────────────────────
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center bg-black">
         <div className="text-center">
           <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary-600 mx-auto" />
           <p className="mt-4 text-gray-300">Loading...</p>
@@ -254,6 +255,15 @@ export default function ContactsPage() {
                 className="ps-10"
               />
             </div>
+
+            <p
+              id={resultCountId}
+              className="sr-only"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              {resultCountMessage}
+            </p>
           </div>
           <p
             id={resultCountId}
