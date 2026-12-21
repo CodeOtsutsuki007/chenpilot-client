@@ -124,6 +124,60 @@ export default function TransactionFilterComponent({
           />
         </div>
       </div>
+
+      {/* Date Range Shortcuts */}
+      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-800">
+        <span className="text-xs text-gray-400 mr-1">Quick ranges:</span>
+        <button
+          type="button"
+          onClick={() => {
+            const now = new Date();
+            const start = new Date(now.getFullYear(), now.getMonth(), 1);
+            const formatDate = (d: Date) => d.toISOString().split('T')[0];
+            onFilterChange({ startDate: formatDate(start), endDate: formatDate(now) });
+          }}
+          className="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded text-xs text-gray-300 transition-colors"
+        >
+          This Month
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const now = new Date();
+            const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            const end = new Date(now.getFullYear(), now.getMonth(), 0);
+            const formatDate = (d: Date) => d.toISOString().split('T')[0];
+            onFilterChange({ startDate: formatDate(start), endDate: formatDate(end) });
+          }}
+          className="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded text-xs text-gray-300 transition-colors"
+        >
+          Previous Month
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const now = new Date();
+            const start = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+            const formatDate = (d: Date) => d.toISOString().split('T')[0];
+            onFilterChange({ startDate: formatDate(start), endDate: formatDate(now) });
+          }}
+          className="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded text-xs text-gray-300 transition-colors"
+        >
+          Last 7 Days
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const now = new Date();
+            const start = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+            const formatDate = (d: Date) => d.toISOString().split('T')[0];
+            onFilterChange({ startDate: formatDate(start), endDate: formatDate(now) });
+          }}
+          className="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded text-xs text-gray-300 transition-colors"
+        >
+          Last 30 Days
+        </button>
+      </div>
     </Card>
   );
 }
