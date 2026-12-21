@@ -19,7 +19,7 @@ export function calculateMaxSpend(
       return 0n;
     }
     const parts = trimmed.split('.');
-    let wholeStr = parts[0] || '0';
+    const wholeStr = parts[0] || '0';
     let fracStr = parts[1] || '';
     if (fracStr.length > decimals) {
       fracStr = fracStr.slice(0, decimals);
