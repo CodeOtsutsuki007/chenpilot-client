@@ -8,9 +8,15 @@ import {
   startNewChat,
   loadChatHistory,
   loadConversationsLocally,
-  deleteConversation,
+
   setCurrentConversation,
 } from "@/store/slices/chatSlice";
+import { RecentlyDeletedConversations } from "@/components/chat/RecentlyDeletedConversations";
+import {
+  listRecentlyDeleted,
+  purgeRecentlyDeleted,
+  type RecentlyDeletedConversation,
+} from "@/utils/recentlyDeleted";
 import { ConversationManager } from "@/components/chat/ConversationManager";
 import { ConversationExportMenu } from "@/components/chat/ConversationExportMenu";
 import { DeleteConversationDialog } from "@/components/chat/DeleteConversationDialog";
@@ -35,8 +41,16 @@ export function ChatLayout({ children }: ChatLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [accountSwitchConfirmationOpen, setAccountSwitchConfirmationOpen] = useState(false);
+  const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
   // Conversation awaiting delete confirmation (#269)
   const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string } | null>(null);
+  // Conversations that can still be restored (#673)
+  const [recentlyDeleted, setRecentlyDeleted] = useState<RecentlyDeletedConversation[]>([]);
+  const refreshRecentlyDeleted = React.useCallback(() => setRecentlyDeleted(listRecentlyDeleted()), []);
+  useEffect(() => {
+    refreshRecentlyDeleted();
+  }, [refreshRecentlyDeleted]);
 
   // Prevent background scroll and horizontal overflow when mobile sidebar drawer is open
   useEffect(() => {
@@ -159,8 +173,43 @@ const confirmDeleteChat = async (conversationId: string) => {
   const wasOpen = currentConversation?.id === conversationId;
   setPendingDelete(null);
   await dispatch(deleteConversation(conversationId));
-  toast.success("Chat deleted");
+  refreshRecentlyDeleted();
+  toast.success(
+    (t) => (
+      <span className="flex items-center gap-3">
+        Chat deleted
+        <button
+          type="button"
+          className="text-sm font-medium text-purple-600 underline"
+          onClick={() => {
+            toast.dismiss(t.id);
+            void handleRestoreChat(conversationId);
+          }}
+        >
+          Undo
+        </button>
+      </span>
+    ),
+    { duration: 8000 },
+  );
   if (wasOpen) router.push("/chat");
+};
+
+// Restore a conversation removed within the retention window (#673)
+const handleRestoreChat = async (conversationId: string) => {
+  try {
+    await dispatch(restoreConversation(conversationId)).unwrap();
+    toast.success("Chat restored");
+  } catch (error: unknown) {
+    toast.error(typeof error === "string" ? error : "This conversation can no longer be restored.");
+  } finally {
+    refreshRecentlyDeleted();
+  }
+};
+
+const handlePurgeChat = (conversationId: string) => {
+  purgeRecentlyDeleted(conversationId);
+  refreshRecentlyDeleted();
 };
   const handleNavigation = (href: string) => {
     router.push(href);
@@ -168,10 +217,16 @@ const confirmDeleteChat = async (conversationId: string) => {
     setProfileMenuOpen(false);
   };
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
+    setAccountSwitchConfirmationOpen(true);
+  };
+
+  const confirmAccountSwitch = async () => {
+    if (isSwitchingAccount) return;
+    setIsSwitchingAccount(true);
     try {
       await dispatch(logout()).unwrap();
-      toast.success("Successfully logged out!");
+      toast.success("Signed out. You can now sign in to another account.");
       router.push("/auth/login");
     } catch (error: unknown) {
       const errorMessage =
@@ -179,6 +234,9 @@ const confirmDeleteChat = async (conversationId: string) => {
           ? error.message
           : String(error || "Logout failed");
       toast.error(errorMessage);
+    } finally {
+      setIsSwitchingAccount(false);
+      setAccountSwitchConfirmationOpen(false);
     }
   };
 
@@ -394,6 +452,13 @@ const confirmDeleteChat = async (conversationId: string) => {
                 }}
               />
             )}
+            {!sidebarCollapsed && (
+              <RecentlyDeletedConversations
+                entries={recentlyDeleted}
+                onRestore={(id) => void handleRestoreChat(id)}
+                onPurge={handlePurgeChat}
+              />
+            )}
             {sidebarCollapsed && (
               <ul aria-label="Recent conversations" className="space-y-1">
                 {chatHistoryList.slice(0, 5).map((chat) => (
@@ -519,6 +584,51 @@ const confirmDeleteChat = async (conversationId: string) => {
         onConfirm={confirmDeleteChat}
         onCancel={() => setPendingDelete(null)}
       />
+      {accountSwitchConfirmationOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isSwitchingAccount) {
+              setAccountSwitchConfirmationOpen(false);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="account-switch-title"
+            className="w-full max-w-md rounded-lg border border-gray-700 bg-gray-900 p-6 text-white shadow-xl"
+          >
+            <h2 id="account-switch-title" className="mb-3 text-lg font-semibold">
+              Switch signed-in account?
+            </h2>
+            <p className="text-sm text-gray-300">Active profile: {user?.name || "Unknown"} ({user?.email || "unknown account"})</p>
+            <p className="mt-1 break-all font-mono text-xs text-gray-400">
+              Wallet: {user?.publicKey ? `${user.publicKey.slice(0, 8)}...${user.publicKey.slice(-5)}` : "Unavailable"}
+            </p>
+            <p className="mt-3 text-sm text-gray-400">
+              Switching signs out this profile and clears its saved app data on this device. It does not transfer funds or change the wallet on-chain.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                variant="ghost"
+                disabled={isSwitchingAccount}
+                onClick={() => setAccountSwitchConfirmationOpen(false)}
+              >
+                Stay signed in
+              </Button>
+              <Button
+                variant="primary"
+                disabled={isSwitchingAccount}
+                onClick={() => void confirmAccountSwitch()}
+              >
+                {isSwitchingAccount ? "Signing out..." : "Sign out and switch"}
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

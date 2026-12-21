@@ -253,11 +253,7 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
     // acknowledging. This is a UX safeguard only — the backend is the
     // authoritative check.
     if (isSelfTransfer && !selfTransferAcknowledged) {
-      toast.error('Please confirm you intend to send to your own address.');
-      return;
-    }
 
-    setReviewPayment(sanitizePaymentData(data));
     setIdempotencyKey(createPaymentIdempotencyKey());
     setPaymentError(null);
     setPaymentPhase('review');
@@ -783,6 +779,10 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
                 <dt className="text-gray-400">Amount</dt>
                 <dd className="text-right font-semibold text-white">{reviewPayment.amount} {reviewPayment.tokenType}</dd>
               </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-gray-400">Network Fee ({reviewPayment.feeSource === 'confirmed' ? 'Confirmed' : 'Estimated'})</dt>
+                <dd className="text-right font-mono text-gray-200">{reviewPayment.fee ?? '0.0000100'} XLM <span className={cn('text-xs', reviewPayment.feeSource === 'confirmed' ? 'text-emerald-400' : 'text-amber-400')}>({reviewPayment.feeSource === 'confirmed' ? 'Confirmed / Authoritative' : 'Estimated'})</span></dd>
+              </div>
               <div>
                 <dt className="text-gray-400">Memo</dt>
                 <dd className="mt-1 break-all text-gray-100">
@@ -791,18 +791,22 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
               </div>
               <div className="flex items-center justify-between gap-4">
                 <dt className="text-gray-400">Network</dt>
-                <dd><StellarNetworkBadge /></dd>
+                <dd className="flex items-center gap-2">
+                  <StellarNetworkBadge />
+                  <span className="text-xs text-gray-300 font-mono">Stellar Horizon / Testnet</span>
+                </dd>
               </div>
-            </dl>
 
             {paymentError && <p role="alert" className="text-sm text-red-300">{paymentError}</p>}
 
+            {!reviewPayment.fee || !reviewPayment.feeSource ? (
+              <p role="alert" className="text-sm text-amber-300">Submission blocked: required fee data or fee source is unavailable.</p>
+            ) : null}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button type="button" variant="ghost" onClick={closeReview} disabled={isBusy}>
                 Return to edit
               </Button>
-              <Button type="button" onClick={() => void confirmPayment()} disabled={isBusy}>
-                {isBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle className="mr-2 h-4 w-4" aria-hidden="true" />}
+
                 Confirm and send
               </Button>
             </div>

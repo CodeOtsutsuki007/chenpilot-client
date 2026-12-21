@@ -783,6 +783,7 @@ export default function TransactionTable({
                                   ? 'text-purple-300 font-medium'
                                   : 'text-gray-300'
                           }`}
+
                         >
                           {formattedAmount}
                         </span>

@@ -14,6 +14,21 @@ Environment variables beginning with `NEXT_PUBLIC_` are browser-visible configur
 - `AgentService` uses `NEXT_PUBLIC_AGENT_API_URL`, also defaulting to `http://localhost:2333`. These clients are separate even when configured to the same host.
 - Public API, agent, and socket origins are parsed at startup. Production requires HTTPS; credentials, fragments, malformed URLs, and non-HTTP(S) schemes are rejected. HTTP is permitted only in development/test for local backend origins.
 - `ApiService` attaches `Authorization: Bearer <access-token>` when a token is present. Its explicit refresh call and the 401 interceptor send `POST /auth/refresh` with cookies (`withCredentials: true`).
+
+### Modular Domain Architecture and Single Configured Client (#322)
+
+To keep service interactions cohesive and maintainable, API interactions are partitioned into domain-specific modules located under `src/services/api/`:
+- **AuthApi (`src/services/api/auth.ts`)**: Authentication, user profile, session management, and MFA.
+- **WalletApi (`src/services/api/wallet.ts`)**: Starknet/Stellar wallet, account status, deployment, funding, transactions, payments, and trustlines.
+- **ChatApi (`src/services/api/chat.ts`)**: AI agent queries, tool execution, memory, chat history, and prompt versions.
+- **ContactsApi (`src/services/api/contacts.ts`)**: Contact list management and CRUD operations.
+- **LiquidityApi (`src/services/api/liquidity.ts`)**: Liquidity pool statistics.
+- **AuditApi (`src/services/api/audit.ts`)**: Audit log querying and exports.
+
+All domain modules share a single configured `ApiClient` instance (`src/services/api/client.ts`), ensuring:
+1. **Single Client Ownership**: One configured Axios client instance owns request and response interceptors, base URL configuration, correlation IDs (`X-Correlation-ID`), and retry backoff.
+2. **Unified Session & Token Refresh**: Authentication tokens and 401 token refresh state are centralized in the single client. When a token is refreshed or updated, it immediately propagates across all domain requests without duplicate network configurations or split authentication states.
+3. **Backward Compatibility**: `ApiService` (`src/services/api.ts`) and the `apiService` singleton compose these domain modules and preserve all existing method signatures and exports for backwards compatibility.
 - Next.js rewrites `/horizon/:path*` to `${NEXT_PUBLIC_API_BASE_URL || 'http://localhost:2333'}/proxy/:path*`. `horizonFetch` calls the local `/horizon` path; keep the backend `/proxy/:path*` handler available. Stellar Horizon reads made through `horizonFetch` are in `src/store/slices/accountSlice.ts`, not these service endpoint lists.
 - The full Horizon proxy URL (`<origin>/horizon`) is resolved lazily by `getHorizonProxyUrl()` in `src/config/env.ts`. This function must be called at runtime (inside a component, hook, or event handler) and must not be read at module-initialisation time. On the server it returns the relative path `/horizon`; in the browser it returns `${window.location.origin}/horizon`. Do not store the return value in a module-level constant.
 - `NEXT_PUBLIC_STELLAR_NETWORK` must be explicitly set to `mainnet` or `testnet` for the UI to identify the active network. Missing or unsupported values display `Network unknown`; do not infer it from `NODE_ENV`. The backend Horizon proxy and payment execution service must be configured for the same network. This frontend configuration does not itself switch backend networks.
@@ -253,6 +268,7 @@ The live socket event `chat:message` must carry the same `{ cursor, message }` p
 | `delta` | `{"requestId":"...","seq":0,"text":"Checking "}` | Appends `text` in `seq` order; `seq` starts at 0 and increases by 1. A repeated or older `seq` is ignored. |
 | `final` | `{"requestId":"...","result":{"success":true,"data":"Your balance is 100 XLM","error":null}}` | Same `result` shape as `POST /query`. **Authoritative:** it replaces the streamed text, so content is never shown twice. Ends the request. |
 | `error` | `{"requestId":"...","message":"tool crashed"}` | Ends the request with a failed `result` (`error` = `message`). |
+| `tool` | `{"requestId":"...","category":"wallet","status":"started"}` | Optional (#679). Shown under "ChenPilot is thinking…" as a fixed label per category ("Checking wallet balances…"). `category` must be one of `wallet`, `payments`, `trading`, `defi`, `contacts`, `market_data`, `transactions`, `search`; `status` is `started`/`running`, `completed`/`done`, or `failed`/`error`. Any other field (tool name, arguments, results, addresses) is discarded before it reaches the UI, and unknown categories are not shown. Does not end the request. |
 
 Unknown events and malformed JSON are ignored.
 
@@ -261,6 +277,20 @@ Unknown events and malformed JSON are ignored.
 - **Interrupted stream:** a stream that ends without `final` is reported as `{"success":false,"error":"stream_incomplete"}`. Partial text is never treated as the answer.
 - **Cancellation:** `ChatEngine` aborts the in-flight `sendMessage` thunk when the route changes or the chat unmounts. The `AbortSignal` cancels the fetch and stops the body reader. The partial preview is cleared without an error bubble, the user message is marked `failed`/`cancelled`, and late deltas are dropped because they no longer match the in-flight request id. The backend should stop work when the client disconnects.
 - **Rendering:** partial text is rendered with `AgentMarkdown`, under the same safety policy as final messages (`docs/MARKDOWN_SAFETY.md`).
+
+### Response Continuation (#677)
+
+**Proposed; backend support not yet confirmed.** A reply counts as truncated only when `result.truncated` is `true` or `result.finishReason` (alias `stopReason`) is `length`, `max_tokens`, `max_output_tokens` or `truncated`. The client never guesses from the text. Such a reply shows "This response was cut off" and a **Continue response** action.
+
+Continuing sends `POST /query` (or `/query/stream`) with a fresh `clientRequestId`, `query` set to a short fixed instruction (`"Continue your previous response from exactly where it stopped."`) and `"continuation":{"requestId":"<requestId of the truncated reply>"}`. The user's original prompt is not resent and no user message is added. The returned `data` is appended to the same reply; if it is truncated again, the user can continue again. A failed continuation leaves the reply unchanged and shows an error toast. Backends without continuation support should answer from conversation context or fail. They must not re-run the original prompt's actions.
+
+### Response Versions (#678)
+
+Client-only. **Regenerate** on the latest reply re-sends its prompt and stores the answer as a new version of the same message (`metadata.versions`, oldest first, at most 10; `metadata.activeVersion`). Earlier answers stay available through the "Version n of m" control. Each version keeps its own content, citations, execution trace, truncation flag and request id. Versions are saved with the local chat history. No new endpoint.
+
+### Confirmation Gate For Consequential Actions (#680)
+
+Before the client sends a request that may change account or application state, the user must review and confirm it. That covers sending, transferring, paying or withdrawing funds, swapping or trading, deposit/lend/borrow/stake/claim and other DeFi position changes, deploying or invoking contracts, adding/editing/removing contacts or trustlines, and changing account settings. Read-only questions are not gated. Regenerating a reply to such a prompt asks again. Cancelling keeps the typed text. Confirmed requests carry `"actionConfirmed": true`. Other requests omit the field. Backends may use it to require confirmation, but the field is a client hint, not authorization: signing and authorization rules in "Signing And Authorization Boundary" still apply.
 
 ## Chat History Endpoint
 

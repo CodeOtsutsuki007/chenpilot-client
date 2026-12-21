@@ -7,29 +7,19 @@ import { SkipLink } from "@/components/layout/SkipLink";
 import { LANGUAGE_INIT_SCRIPT } from "@/lib/i18n/languagePreference";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
-const manrope = Manrope({
-  subsets: ["latin"],
-  variable: "--font-manrope",
-  display: "swap",
-  preload: true,
-});
+const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: {
-    default: "ChenPilot - AI Co-Pilot for Cross-Chain DeFi",
-    template: "%s | ChenPilot",
-  },
-  description:
-    "AI-powered multi-agent system that simplifies how users interact with Bitcoin and Starknet",
-  keywords: ["DeFi", "Starknet", "Bitcoin", "AI", "Cross-chain", "Crypto"],
-  authors: [{ name: "ChenPilot Team" }],
+  title: 'Chenpilot Client',
+  description: 'Chenpilot PWA Client',
+  manifest: '/manifest.webmanifest',
 };
 
 export default function RootLayout({
   children,
-}: Readonly<{
+}: {
   children: React.ReactNode;
-}>) {
+}) {
   return (
     // suppressHydrationWarning: LANGUAGE_INIT_SCRIPT sets lang/dir (#291) and THEME_INIT_SCRIPT
     // sets the theme class (#296) before React hydrates

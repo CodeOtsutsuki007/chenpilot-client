@@ -84,6 +84,7 @@ export const createContact = createAsyncThunk(
       const message = error instanceof Error ? error.message : 'Failed to create contact';
       return rejectWithValue(message);
     }
+
   }
 );
 
@@ -101,6 +102,7 @@ export const updateContact = createAsyncThunk(
       const message = error instanceof Error ? error.message : 'Failed to update contact';
       return rejectWithValue({ id, message });
     }
+
   }
 );
 

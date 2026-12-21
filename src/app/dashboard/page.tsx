@@ -287,25 +287,7 @@ export default function DashboardPage() {
   return (
     <ChatLayout>
       <div className="h-full overflow-auto bg-[#060816] text-white">
-        <main className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
-          <section className="grid gap-4 lg:grid-cols-3">
-            <Card title={`Welcome back, ${user?.name || 'User'}`} subtitle="Your account overview">
-              <p className="text-sm text-gray-300">
-                Account {status?.isDeployed ? 'deployed' : 'not deployed'} · {status?.isFunded ? 'funded' : 'awaiting funding'}
-              </p>
-              {status?.address && (
-                <div className="mt-3 flex items-center gap-2">
-                  <code className="break-all text-xs">{formatAddress(status.address)}</code>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => void copyText(status.address, 'Address')} aria-label="Copy account address">
-                    <Copy className="h-4 w-4" />
-                  </Button>
-                </div>
-              )}
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Button type="button" onClick={() => router.push('/chat')}>Chat with AI</Button>
-                <Button type="button" variant="secondary" onClick={() => router.push('/contacts')}>Manage contacts</Button>
-              </div>
-            </Card>
+
 
             <Card title="Wallet balance" subtitle="Current account balance">
               <div className="flex items-center gap-3">
