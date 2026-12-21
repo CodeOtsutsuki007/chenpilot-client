@@ -1,9 +1,264 @@
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
+import { enableMapSet } from "immer";
 import { logger } from "../../utils/logger";
-import { ChatMessage, Conversation, MessageFeedback } from "@/types";
+import { ChatMessage, Conversation, MessageFeedback, ChatHistoryStatus, ThreadState } from "@/types";
 import { AgentQueryResponse } from "@/types/agent";
+import type { AgentCapabilitiesResult } from "@/types/agent";
 import apiService from "@/services/api";
 import { VOICE_MESSAGE } from "@/constants";
+import { logout } from "@/store/slices/authSlice";
+import {
+  trackConversationRequest,
+  cancelConversationRequests,
+  isConversationDeleted,
+  CONVERSATION_DELETED,
+} from "@/store/conversationRequests";
+import {
+  classifyAgentError,
+  isRetryableErrorKind,
+  isStateChangingQuery,
+} from "@/services/agentService";
+import {
+  canTransition,
+  getDeliveryState,
+} from "@/store/messageDelivery";
+import type { DeliveryState } from "@/store/messageDelivery";
+import { clearChatDraft } from "@/utils/format";
+
+enableMapSet();
+
+const OFFLINE_STORAGE_TTL = {
+  queueMs: 7 * 24 * 60 * 60 * 1000,
+  chatHistoryMs: 30 * 24 * 60 * 60 * 1000,
+  conversationsMs: 30 * 24 * 60 * 60 * 1000,
+};
+
+interface ChatThunkState {
+  auth: {
+    user: { id?: string } | null;
+  };
+  chat: ChatState;
+}
+
+const getErrorMessage = (error: unknown, fallback: string): string => {
+  if (!error || typeof error !== 'object') return fallback;
+
+  const errorRecord = error as Record<string, unknown>;
+  const response = errorRecord.response;
+  if (response && typeof response === 'object') {
+    const data = (response as Record<string, unknown>).data;
+    if (data && typeof data === 'object') {
+      const message = (data as Record<string, unknown>).message;
+      if (typeof message === 'string') return message;
+    }
+  }
+
+  return typeof errorRecord.message === 'string' ? errorRecord.message : fallback;
+};
+
+const getTimestampMs = (value: unknown): number | null => {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    const numeric = Number(value);
+    if (!Number.isNaN(numeric)) return numeric;
+    const parsed = Date.parse(value);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+
+  if (value instanceof Date) {
+    const parsed = value.getTime();
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+
+  return null;
+};
+
+const isStorageQuotaError = (error: unknown): boolean => {
+  if (!error) return false;
+
+  if (typeof error === 'object') {
+    const candidate = error as { name?: string; code?: number };
+    if (
+      candidate.name === 'QuotaExceededError' ||
+      candidate.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+      candidate.code === 22 ||
+      candidate.code === 1014
+    ) {
+      return true;
+    }
+  }
+
+  if (error instanceof DOMException) {
+    return (
+      error.name === 'QuotaExceededError' ||
+      error.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+      error.code === 22 ||
+      error.code === 1014
+    );
+  }
+
+  return false;
+};
+
+const getSafeTimestamp = (value: unknown): number | null => {
+  if (!value || typeof value !== 'object') {
+    return getTimestampMs(value);
+  }
+
+  const record = value as Record<string, unknown>;
+  const candidates = [
+    record.timestamp,
+    record.serverTimestamp,
+    record.updatedAt,
+    record.createdAt,
+    record.metadata,
+  ];
+
+  for (const candidate of candidates) {
+    const ts = getTimestampMs(candidate);
+    if (ts !== null) {
+      return ts;
+    }
+
+    if (candidate && typeof candidate === 'object') {
+      const nested = candidate as Record<string, unknown>;
+      const nestedTs = getTimestampMs(nested.clientTimestamp) ?? getTimestampMs(nested.serverTimestamp);
+      if (nestedTs !== null) {
+        return nestedTs;
+      }
+    }
+  }
+
+  return null;
+};
+
+const getPrunedOfflineValue = (key: string, value: unknown): unknown => {
+  if (typeof window === 'undefined') return value;
+
+  const now = Date.now();
+
+  if (key === 'messageQueue') {
+    if (!Array.isArray(value)) return value;
+    return value.filter((item) => {
+      if (!item || typeof item !== 'object') return false;
+      const ts = getSafeTimestamp(item);
+      if (ts === null) return true;
+      return ts >= now - OFFLINE_STORAGE_TTL.queueMs;
+    });
+  }
+
+  if (key === 'chat_history') {
+    if (!value || typeof value !== 'object') return value;
+
+    const prunedHistory: Record<string, unknown> = {};
+    for (const [conversationId, messages] of Object.entries(value as Record<string, unknown>)) {
+      if (!Array.isArray(messages)) {
+        prunedHistory[conversationId] = messages;
+        continue;
+      }
+
+      const filteredMessages = messages.filter((message) => {
+        const ts = getSafeTimestamp(message);
+        if (ts === null) return true;
+        return ts >= now - OFFLINE_STORAGE_TTL.chatHistoryMs;
+      });
+
+      if (filteredMessages.length > 0) {
+        prunedHistory[conversationId] = filteredMessages;
+      }
+    }
+
+    return prunedHistory;
+  }
+
+  if (key === 'conversations') {
+    if (!Array.isArray(value)) return value;
+    return value.filter((conversation) => {
+      if (!conversation || typeof conversation !== 'object') return false;
+      const updatedAt = getSafeTimestamp(conversation);
+      if (updatedAt === null) return true;
+      return updatedAt >= now - OFFLINE_STORAGE_TTL.conversationsMs;
+    });
+  }
+
+  return value;
+};
+
+const pruneExpiredOfflineData = () => {
+  if (typeof window === 'undefined') return;
+
+  const saveValue = (key: string, value: unknown) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Ignore cascade failures; keep the first failure as the user-facing signal.
+    }
+  };
+
+  try {
+    const rawQueue = localStorage.getItem('messageQueue');
+    if (rawQueue) {
+      const parsedQueue = JSON.parse(rawQueue);
+      saveValue('messageQueue', getPrunedOfflineValue('messageQueue', parsedQueue));
+    }
+  } catch {
+    // Ignore malformed queue data and continue with the rest of the cleanup.
+  }
+
+  try {
+    const rawHistory = localStorage.getItem('chat_history');
+    if (rawHistory) {
+      const parsedHistory = JSON.parse(rawHistory);
+      saveValue('chat_history', getPrunedOfflineValue('chat_history', parsedHistory));
+    }
+  } catch {
+    // Ignore malformed chat history and continue.
+  }
+
+  try {
+    const rawConversations = localStorage.getItem('conversations');
+    if (rawConversations) {
+      const parsedConversations = JSON.parse(rawConversations);
+      saveValue('conversations', getPrunedOfflineValue('conversations', parsedConversations));
+    }
+  } catch {
+    // Ignore malformed conversations data and continue.
+  }
+};
+
+export const persistOfflineStorage = <T>(key: string, value: T, context: string): string | null => {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return null;
+  } catch (error) {
+    if (!isStorageQuotaError(error)) {
+      return `Offline ${context} is unavailable because storage could not be saved.`;
+    }
+
+    pruneExpiredOfflineData();
+
+    const sanitizedValue = getPrunedOfflineValue(key, value);
+
+    try {
+      localStorage.setItem(key, JSON.stringify(sanitizedValue));
+      return null;
+    } catch (retryError) {
+      if (isStorageQuotaError(retryError)) {
+        return `Offline ${context} is unavailable because browser storage is full. Old expired offline data was cleared to make space.`;
+      }
+      return `Offline ${context} is unavailable because the browser refused to save it.`;
+    }
+  }
+};
+
+export const isStorageQuotaFailure = (error: unknown): boolean => isStorageQuotaError(error);
 
 // ─── Voice message payload ────────────────────────────────────────────────────
 export interface SendVoiceMessagePayload {
@@ -24,7 +279,7 @@ interface ChatState {
   agentStatus: {
     isConnected: boolean;
     lastHealthCheck: string | null;
-    capabilities: AgentCapabilities | null;
+    capabilities: AgentCapabilitiesResult | null;
   };
   chatHistory: { [conversationId: string]: ChatMessage[] };
   tags: { [userId: string]: string[] };
@@ -47,6 +302,8 @@ interface ChatState {
   historyHasMore: boolean;
   isLoadingOlderHistory: boolean;
   olderHistoryError: string | null;
+  /** Currently open message thread panel state (#044). */
+  activeThread: ThreadState | null;
 }
 
 const initialState: ChatState = {
@@ -77,6 +334,7 @@ const initialState: ChatState = {
   historyHasMore: false,
   isLoadingOlderHistory: false,
   olderHistoryError: null,
+  activeThread: null,
 };
 
 const DEFAULT_CONVERSATION_TITLE = "New Chat";
@@ -442,7 +700,6 @@ export const sendMessage = createAsyncThunk(
         };
       }
 
-      const response = await apiService.queryAgent({ userId, query });
       // The client request id is the idempotency key: a retry reuses it so the backend can
       // recognise a repeat (#262).
       const clientRequestId = clientRequestIdFor(arg, requestId);
@@ -516,18 +773,21 @@ export const sendMessage = createAsyncThunk(
       // Create user message representation with updated serverTimestamp and success status.
       // Adopt the server id when the backend returns one (#266).
       const serverId = response.result.userMessageId;
+      const userMessageTimestamp = new Date(clientTimestamp).toISOString();
+      const agentMessageTimestamp = new Date(serverTimestamp).toISOString();
+
       const userMessage: ChatMessage = {
         id: serverId ?? tempId,
         type: 'user',
         content: query,
-        timestamp: messageTimestamp,
-        serverTimestamp: serverTimestampMs,
+        timestamp: userMessageTimestamp,
+        serverTimestamp,
         metadata: {
           status: 'success',
           delivery: 'sent',
           serverId,
           clientTimestamp: clientTimestamp,
-          serverTimestamp: serverTimestampMs,
+          serverTimestamp,
           optimisticId: tempId,
           tempId,
         },
@@ -537,8 +797,8 @@ export const sendMessage = createAsyncThunk(
         id: `msg_agent_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
         type: "agent",
         content,
-        timestamp: messageTimestamp,
-        serverTimestamp: serverTimestampMs,
+        timestamp: agentMessageTimestamp,
+        serverTimestamp,
         metadata: {
           status: 'success',
           success: response.result.success,
@@ -571,13 +831,7 @@ export const sendMessage = createAsyncThunk(
 export const regenerateLastResponse = createAsyncThunk(
   "chat/regenerateLastResponse",
   async (_, { getState, rejectWithValue, signal }) => {
-    const state = getState() as { chat: ChatState };
-    if (state.chat.isTyping || state.chat.isLoading) {
-      return rejectWithValue("busy");
-    }
-    if (state.chat.currentConversation && state.chat.currentConversation.isActive === false) {
-      return rejectWithValue("inactive");
-    }
+    const state = getState() as ChatThunkState;
     const messages: ChatMessage[] = state.chat.messages;
     const lastAgent = [...messages].reverse().find((message) => message.type === "agent");
     if (!lastAgent) {
@@ -613,6 +867,15 @@ export const regenerateLastResponse = createAsyncThunk(
       );
     }
   },
+  {
+    // Runs before `pending` flips isLoading/isTyping, so the busy guard sees real state
+    condition: (_: void, { getState }) => {
+      const state = getState() as ChatThunkState;
+      if (state.chat.isTyping || state.chat.isLoading) return false;
+      if (state.chat.currentConversation && state.chat.currentConversation.isActive === false) return false;
+      return true;
+    },
+  },
 );
 
 // ─── sendVoiceMessage thunk ───────────────────────────────────────────────────
@@ -621,10 +884,6 @@ export const sendVoiceMessage = createAsyncThunk(
   'chat/sendVoiceMessage',
   async (payload: SendVoiceMessagePayload, { getState, rejectWithValue }) => {
     const state = getState() as ChatThunkState;
-
-    if (state.chat.isLoading || state.chat.isTyping) {
-      return rejectWithValue('A message is already in progress');
-    }
 
     const userId = state.auth.user?.id;
     if (!userId) {
@@ -701,6 +960,13 @@ export const sendVoiceMessage = createAsyncThunk(
     }
 
     return { conversation, voiceMessage, agentMessage };
+  },
+  {
+    // Runs before `pending` flips isLoading/isTyping, so the busy guard sees real state
+    condition: (_: SendVoiceMessagePayload, { getState }) => {
+      const state = getState() as ChatThunkState;
+      return !(state.chat.isLoading || state.chat.isTyping);
+    },
   },
 );
 
@@ -809,7 +1075,7 @@ const chatSlice = createSlice({
       action: PayloadAction<{
         isConnected: boolean;
         lastHealthCheck: string | null;
-        capabilities?: AgentCapabilities | null;
+        capabilities?: AgentCapabilitiesResult | null;
       }>,
     ) => {
       state.agentStatus = { ...state.agentStatus, ...action.payload };
@@ -945,10 +1211,11 @@ const chatSlice = createSlice({
     loadConversationsLocally: (state) => {
       if (typeof window !== "undefined") {
         try {
-          const conversations = JSON.parse(localStorage.getItem("conversations") || "[]");
+          const rawConversations = localStorage.getItem("conversations");
+          const conversations = rawConversations ? JSON.parse(rawConversations) : [];
           const history = JSON.parse(localStorage.getItem("chat_history") || "{}");
-          state.conversations = Array.isArray(conversations)
-            ? conversations.map((conversation: Conversation) => {
+          if (Array.isArray(conversations)) {
+            state.conversations = conversations.map((conversation: Conversation) => {
               const messages = conversation.messages || history[conversation.id] || [];
               const firstUserMessage = messages.find(
                 (message: ChatMessage) => message.type === "user",
@@ -959,9 +1226,12 @@ const chatSlice = createSlice({
                   title: generateConversationTitle(firstUserMessage.content),
                 }
                 : conversation;
-            })
-            : [];
-          localStorage.setItem("conversations", JSON.stringify(state.conversations));
+            });
+            localStorage.setItem("conversations", JSON.stringify(state.conversations));
+          } else {
+            localStorage.removeItem("conversations");
+            state.conversations = [];
+          }
         } catch {
           logger.warn('[loadConversationsLocally] Malformed JSON in localStorage key "conversations"; clearing key and recovering to empty list.');
           localStorage.removeItem("conversations");
@@ -1258,6 +1528,29 @@ const chatSlice = createSlice({
       // Add the server version and resort
       state.messages.push(serverMessage);
       state.messages = sortMessagesByTimestamp(state.messages);
+    },
+    openThread: (state, action: PayloadAction<string>) => {
+      state.activeThread = {
+        rootMessageId: action.payload,
+        replies: [],
+        isTyping: false,
+      };
+    },
+    closeThread: (state) => {
+      state.activeThread = null;
+    },
+    addReply: (state, action: PayloadAction<ChatMessage>) => {
+      if (!state.activeThread) return;
+      state.activeThread.replies.push(action.payload);
+      const rootMessage = state.messages.find(
+        (message) => message.id === state.activeThread?.rootMessageId,
+      );
+      if (rootMessage) {
+        rootMessage.replyCount = (rootMessage.replyCount ?? 0) + 1;
+      }
+    },
+    setThreadTyping: (state, action: PayloadAction<boolean>) => {
+      if (state.activeThread) state.activeThread.isTyping = action.payload;
     },
   },
   extraReducers: (builder) => {
@@ -1604,7 +1897,7 @@ const chatSlice = createSlice({
       .addCase(regenerateLastResponse.rejected, (state, action) => {
         state.isLoading = false;
         state.isTyping = false;
-        if (action.payload === ABORT_ERROR || action.payload === "busy" || action.payload === "inactive") {
+        if (action.payload === ABORT_ERROR || action.payload === "busy" || action.payload === "inactive" || action.meta.condition) {
           state.error = null;
           return;
         }
@@ -1637,7 +1930,7 @@ const chatSlice = createSlice({
       })
       .addCase(sendVoiceMessage.rejected, (state, action) => {
         state.isLoading = false;
-        state.error = action.payload as string;
+        state.error = action.meta.condition ? null : (action.payload as string);
       });
   },
 });
@@ -1682,5 +1975,9 @@ export const {
   setMessageDelivery,
   streamingDelta,
   mergeSyncedMessages,
+  openThread,
+  closeThread,
+  addReply,
+  setThreadTyping,
 } = chatSlice.actions;
 export default chatSlice.reducer;

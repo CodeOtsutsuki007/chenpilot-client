@@ -65,7 +65,7 @@ vi.mock('../agentService', () => ({
 }));
 
 import { ApiService } from '../api';
-import type { AgentQueryRequest } from '@/types';
+import type { AgentQueryRequest } from '@/types/agent';
 
 describe('POST /query idempotency contract (#550)', () => {
   let apiService: ApiService;
@@ -84,6 +84,7 @@ describe('POST /query idempotency contract (#550)', () => {
 
   it('sends the clientRequestId in the request body so the backend can deduplicate', async () => {
     const request: AgentQueryRequest = {
+      userId: 'test-user',
       query: 'what is my balance?',
       clientRequestId: 'replay_queued_1763980800000_ab12cd34',
     };
@@ -101,6 +102,7 @@ describe('POST /query idempotency contract (#550)', () => {
 
   it('keeps the same request id across repeated deliveries of one queued row', async () => {
     const replay = {
+      userId: 'test-user',
       query: 'what is my balance?',
       clientRequestId: 'replay_queued_stable_row',
     };
@@ -118,7 +120,7 @@ describe('POST /query idempotency contract (#550)', () => {
   });
 
   it('does not fabricate a different id when the caller supplies none', async () => {
-    await apiService.queryAgent({ query: 'hello' });
+    await apiService.queryAgent({ userId: 'test-user', query: 'hello' });
 
     const body = mockAxiosInstance.post.mock.calls[0][1] as AgentQueryRequest;
     expect(body.clientRequestId).toBeUndefined();

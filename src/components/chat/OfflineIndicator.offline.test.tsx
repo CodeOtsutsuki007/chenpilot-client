@@ -16,6 +16,7 @@ vi.mock('@/store', () => ({
 vi.mock('@/store/slices/chatSlice', () => ({
   setOnlineStatus: (isOnline: boolean) => ({ type: 'chat/setOnlineStatus', payload: isOnline }),
   loadMessageQueue: () => ({ type: 'chat/loadMessageQueue' }),
+  fetchChatHistory: () => ({ type: 'chat/fetchChatHistory' }),
 }));
 
 describe('OfflineIndicator connectivity recovery', () => {

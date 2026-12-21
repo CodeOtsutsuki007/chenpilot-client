@@ -21,7 +21,7 @@ describe("formatAddress", () => {
     ["GABC", 6, 4, "GABC", "short address unchanged"],
     ["", 6, 4, "", "empty string passes through"],
     ["GABCDEF12", 6, 4, "GABCDEF12", "address length exactly startChars+endChars-1 unchanged"],
-    ["GABCDEF1234", 6, 4, "GABCDEF1234", "address length exactly startChars+endChars unchanged"],
+    ["GABCDEF1234", 6, 4, "GABCDE...1234", "address length startChars+endChars+1 truncated"],
     ["GABCDEF12345", 6, 4, "GABCDE...2345", "address length startChars+endChars+1 truncated"],
   ];
   for (const [input, start, end, expected, name] of cases) {

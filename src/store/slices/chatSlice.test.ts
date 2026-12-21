@@ -1,9 +1,9 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- loose agent/test payload types */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { configureStore } from "@reduxjs/toolkit";
 import chatReducer, {
   sendMessage,
   regenerateLastResponse,
-  ABORT_ERROR,
   addMessage,
   setMessages,
   updateMessage,
@@ -19,6 +19,10 @@ import chatReducer, {
 import authReducer, { login } from "./authSlice";
 import apiService from "@/services/api";
 import { ChatMessage } from "@/types";
+import type { AgentQueryResponse } from "@/types/agent";
+import { setChatDraft, getChatDraft } from "@/utils/format";
+
+const mockQueryAgent = apiService.queryAgent as unknown as ReturnType<typeof vi.fn>;
 
 vi.mock("@/services/api", () => ({
   default: {
@@ -460,6 +464,8 @@ describe("chatSlice - Message Ordering & Race Conditions (#86)", () => {
 
     expect(getChatDraft('conv-send')).toBe('');
     expect(getChatDraft('conv-keep')).toBe('leave me');
+  });
+
   describe('Abort and regenerate', () => {
     it('resets loading flags and marks the turn cancelled without an error bubble', async () => {
       mockQueryAgent.mockImplementation(
@@ -479,7 +485,9 @@ describe("chatSlice - Message Ordering & Race Conditions (#86)", () => {
       promise.abort();
       const result = await promise;
 
-      expect(result.payload).toBe(ABORT_ERROR);
+      // Thunk-level abort rejects with meta.aborted (payload stays undefined);
+      // the rejected reducer treats it like ABORT_ERROR.
+      expect((result.meta as { aborted?: boolean }).aborted).toBe(true);
       const state = store.getState().chat;
       expect(state.isLoading).toBe(false);
       expect(state.isTyping).toBe(false);
@@ -591,16 +599,18 @@ describe('chatSlice reducers, persistence, and error mapping', () => {
     ['Failed to send message', "I'm having trouble processing your request. Please try again."],
   ])('maps %s onto one friendly error message', async (technical, friendly) => {
     const store = configureStore({
-      reducer: { chat: chatReducer, auth: authReducer },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      reducer: { chat: chatReducer, auth: authReducer } as any,
       preloadedState: {
         auth: {
           user: { id: 'user-1', email: 'a@b.c', name: 'A', address: 'G', publicKey: 'G', isDeployed: true },
         },
-      } as never,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any,
     });
-    (apiService.queryAgent as ReturnType<typeof vi.fn>).mockRejectedValue(new Error(technical));
+    mockQueryAgent.mockRejectedValue(new Error(technical));
     await store.dispatch(sendMessage('hello'));
-    const errors = store.getState().chat.messages.filter((item) => item.metadata?.type === 'error');
+    const errors = store.getState().chat.messages.filter((item: { metadata?: { type?: string } }) => item.metadata?.type === 'error');
     expect(errors).toHaveLength(1);
     expect(errors[0]?.content).toBe(friendly);
   });

@@ -52,10 +52,9 @@ const POPULAR_ASSETS = [
 
 export const TrustlinesPanel: React.FC<TrustlinesPanelProps> = ({ className = '' }) => {
   const dispatch = useAppDispatch();
-  const { user } = useAppSelector((state) => state.auth);
-  const { status, trustlines = [], isLoadingTrustlines, trustlinesError } = useAppSelector(
-    (state) => state.account
-  );
+  const { user } = useAppSelector((state) => state.auth) ?? {};
+  const { status, trustlines = [], isLoadingTrustlines, trustlinesError } =
+    useAppSelector((state) => state.account) ?? {};
 
   const publicKey =
     status?.publicKey || status?.address || user?.publicKey || user?.address || '';
@@ -411,24 +410,21 @@ export const TrustlinesPanel: React.FC<TrustlinesPanelProps> = ({ className = ''
           <span>Popular Verified Assets:</span>
         </div>
         <div className="flex flex-wrap gap-2">
-          {POPULAR_ASSETS.map((asset) => {
-            const isAdded = trustlines.some(
-              (t) => t.assetCode.toUpperCase() === asset.code && t.assetIssuer === asset.issuer
-            );
+          {POPULAR_ASSETS.filter(
+            (asset) =>
+              !trustlines.some(
+                (t) => t.assetCode.toUpperCase() === asset.code && t.assetIssuer === asset.issuer
+              )
+          ).map((asset) => {
             return (
               <button
                 key={asset.code}
                 type="button"
                 onClick={() => handleApplyPreset(asset.code, asset.issuer)}
-                className={`px-2.5 py-1 text-xs rounded-lg border transition flex items-center space-x-1.5 ${
-                  isAdded
-                    ? 'border-green-500/30 bg-green-500/10 text-green-400 opacity-80 cursor-default'
-                    : 'border-white/10 bg-white/5 text-slate-300 hover:border-cyan-400/40 hover:text-cyan-200'
-                }`}
+                className="px-2.5 py-1 text-xs rounded-lg border transition flex items-center space-x-1.5 border-white/10 bg-white/5 text-slate-300 hover:border-cyan-400/40 hover:text-cyan-200"
               >
                 <span className="font-semibold">{asset.code}</span>
-                <span className="text-[10px] text-slate-400">({asset.name})</span>
-                {isAdded && <Check className="h-3 w-3 text-green-400" />}
+                <span className="text-[10px] text-slate-400">{asset.name}</span>
               </button>
             );
           })}

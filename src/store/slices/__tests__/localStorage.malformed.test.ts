@@ -185,7 +185,7 @@ describe('loadMessageQueue — malformed localStorage', () => {
   });
 
   it('loads a valid queue without throwing', () => {
-    const queue = [{ id: 'q1', query: 'hello', timestamp: '2026-01-01T00:00:00Z' }];
+    const queue = [{ id: 'q1', query: 'hello', timestamp: new Date().toISOString() }];
     localStorage.setItem('messageQueue', JSON.stringify(queue));
 
     const store = makeChatStore();
@@ -352,7 +352,7 @@ describe('addTag — malformed localStorage', () => {
     localStorage.setItem('conversations', 'NOT_JSON');
 
     const store = configureStore({
-      reducer: { chat: chatReducer },
+      reducer: { chat: chatReducer as any }, // eslint-disable-line @typescript-eslint/no-explicit-any
       preloadedState: { chat: { conversations: preloadedConversations } as Parameters<typeof chatReducer>[0] },
     });
 
@@ -365,7 +365,7 @@ describe('addTag — malformed localStorage', () => {
     localStorage.setItem('conversations', JSON.stringify({ id: 'c1' }));
 
     const store = configureStore({
-      reducer: { chat: chatReducer },
+      reducer: { chat: chatReducer as any }, // eslint-disable-line @typescript-eslint/no-explicit-any
       preloadedState: { chat: { conversations: preloadedConversations } as Parameters<typeof chatReducer>[0] },
     });
 
@@ -383,7 +383,7 @@ describe('removeTag — malformed localStorage', () => {
     localStorage.setItem('conversations', 'NOT_JSON');
 
     const store = configureStore({
-      reducer: { chat: chatReducer },
+      reducer: { chat: chatReducer as any }, // eslint-disable-line @typescript-eslint/no-explicit-any
       preloadedState: {
         chat: {
           conversations: [

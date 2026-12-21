@@ -8,7 +8,7 @@ vi.mock('@/store', () => ({
   useAppDispatch: () => dispatch,
   useAppSelector: (select: (state: unknown) => unknown) => select({ auth: { isLoading: false } }),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams() }));
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 vi.mock('@/components/auth/GoogleSignIn', () => ({ GoogleSignInButton: () => null }));
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: toastError } }));

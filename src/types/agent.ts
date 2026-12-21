@@ -1,4 +1,7 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- loose agent/test payload types */
 // Agent-specific types for Chenpilot experimental integration
+
+import type { ExecutionTrace } from "./index";
 
 export interface AgentQueryRequest {
   userId: string;
@@ -60,6 +63,7 @@ export interface AgentQueryResponse {
     diagnostics?: {
       correlationId: string;
     };
+    executionTrace?: ExecutionTrace;
     /** True when the query looked like a state-changing action (transfer, swap, ...). */
     stateChanging?: boolean;
     transactionHash?: string;

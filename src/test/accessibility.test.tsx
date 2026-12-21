@@ -22,6 +22,7 @@ vi.mock('next/navigation', () => ({
     prefetch: vi.fn(),
   }),
   usePathname: () => '/auth/login',
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 // Mock react-hot-toast
@@ -58,9 +59,9 @@ const AXE_COMPONENT_RULES = {
 const createMockStore = () =>
   configureStore({
     reducer: {
-      auth: authReducer,
-      contacts: contactsReducer,
-      ui: uiReducer,
+      auth: authReducer as any, // eslint-disable-line @typescript-eslint/no-explicit-any
+      contacts: contactsReducer as any, // eslint-disable-line @typescript-eslint/no-explicit-any
+      ui: uiReducer as any, // eslint-disable-line @typescript-eslint/no-explicit-any
     },
     preloadedState: {
       auth: {

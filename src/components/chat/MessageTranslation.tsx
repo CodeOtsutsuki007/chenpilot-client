@@ -22,7 +22,7 @@ interface MessageTranslationProps {
  */
 export function MessageTranslation({ text }: MessageTranslationProps) {
   const target = useAppSelector(
-    (state) => (state.ui.translationLanguage ?? state.ui.language) as TranslationLanguage,
+    (state) => (state.ui?.translationLanguage ?? state.ui?.language) as TranslationLanguage,
   );
   const [translation, setTranslation] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);

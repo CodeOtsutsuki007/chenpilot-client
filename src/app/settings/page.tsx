@@ -383,7 +383,7 @@ export default function SettingsPage() {
                       } : undefined}
                       disabled={!isEditing}
                       placeholder="Your display name"
-                      helperText={isEditing ? "Enter your display name" : "Your display name"}
+                      helperText={isEditing ? "Enter your display name" : "Managed by your account. Editing isn't available here yet."}
                       error={localError && saveStatus === 'error' ? ' ' : undefined}
                     />
 

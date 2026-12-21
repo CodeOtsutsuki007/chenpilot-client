@@ -2,6 +2,13 @@ import { io, Socket } from 'socket.io-client';
 import type { SocketConnectionState } from '@/types/socket';
 
 
+/** An event replayed from the backend after a reconnect (#277). */
+export interface MissedEvent {
+  event: string;
+  cursor: string;
+  data: unknown;
+}
+
 export interface MissedEventsPage {
   events: MissedEvent[];
   /** More events exist after this page. */
@@ -216,7 +223,8 @@ export class SocketManager {
     };
   }
 
-  public onResyncStateChange(_listener: (state: SocketResyncState) => void): () => void {
+  public onResyncStateChange(listener: (state: SocketResyncState) => void): () => void {
+    void listener;
     return () => {};
   }
 
@@ -224,7 +232,9 @@ export class SocketManager {
     return Promise.resolve(0);
     }
 
-  public setLastCursor(_cursor: string | null): void {}
+  public setLastCursor(cursor: string | null): void {
+    void cursor;
+  }
         }
 
 let defaultManager: SocketManager | null = null;

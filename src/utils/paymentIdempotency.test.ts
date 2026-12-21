@@ -6,7 +6,7 @@ describe('buildPaymentIdempotencyKey', () => {
     const paymentA = {
       recipientAddress: 'GABC1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890',
       amount: '25.50',
-      tokenType: 'XLM',
+      tokenType: 'XLM' as const,
       memo: 'rental',
       memoType: 'text' as const,
       recipientContactId: 'contact-123',
@@ -15,7 +15,7 @@ describe('buildPaymentIdempotencyKey', () => {
     const paymentB = {
       recipientAddress: 'GABC1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890',
       amount: '25.50',
-      tokenType: 'XLM',
+      tokenType: 'XLM' as const,
       memo: 'rental',
       memoType: 'text' as const,
       recipientContactId: 'contact-123',
@@ -28,7 +28,7 @@ describe('buildPaymentIdempotencyKey', () => {
     const paymentA = {
       recipientAddress: 'GABC1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890',
       amount: '25.50',
-      tokenType: 'XLM',
+      tokenType: 'XLM' as const,
       memoType: 'none' as const,
       recipientContactId: 'contact-123',
     };
@@ -36,7 +36,7 @@ describe('buildPaymentIdempotencyKey', () => {
     const paymentB = {
       recipientAddress: 'GABC1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890',
       amount: '26.50',
-      tokenType: 'XLM',
+      tokenType: 'XLM' as const,
       memoType: 'none' as const,
       recipientContactId: 'contact-123',
     };

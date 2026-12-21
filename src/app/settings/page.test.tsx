@@ -191,7 +191,7 @@ describe("SettingsPage password re-authentication", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save password" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Password must contain at least one uppercase letter, one lowercase letter, and one number",
+      "Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character",
     );
     expect(changePassword).not.toHaveBeenCalled();
   });
@@ -209,10 +209,10 @@ describe("SettingsPage password re-authentication", () => {
     fireEvent.click(screen.getByRole("button", { name: "Verify identity" }));
     await screen.findByRole("button", { name: "Save password" });
     fireEvent.change(screen.getByPlaceholderText("Enter a new password"), {
-      target: { value: "NewPassword1" },
+      target: { value: "NewPassword1!" },
     });
     fireEvent.change(screen.getByPlaceholderText("Confirm your new password"), {
-      target: { value: "DifferentPassword1" },
+      target: { value: "DifferentPassword1!" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save password" }));
 
@@ -267,17 +267,17 @@ describe("SettingsPage password re-authentication", () => {
     fireEvent.click(screen.getByRole("button", { name: "Verify identity" }));
     await screen.findByRole("button", { name: "Save password" });
     fireEvent.change(screen.getByPlaceholderText("Enter a new password"), {
-      target: { value: "NewPassword1" },
+      target: { value: "NewPassword1!" },
     });
     fireEvent.change(screen.getByPlaceholderText("Confirm your new password"), {
-      target: { value: "NewPassword1" },
+      target: { value: "NewPassword1!" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save password" }));
 
     await waitFor(() => {
       expect(changePassword).toHaveBeenCalledWith(
         "current-password",
-        "NewPassword1",
+        "NewPassword1!",
       );
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

@@ -487,6 +487,7 @@ describe('ApiService - Contact & Transaction API Contracts', () => {
         mockAxiosInstance.get.mockResolvedValueOnce({ data: responseData, status: 200 });
 
         const result = await apiService.getAccountTransactions('usr-42', 3, 25);
+        if (!result.success) throw new Error('expected success');
 
         expect(mockAxiosInstance.get).toHaveBeenCalledWith('/account/transactions', {
           params: { userId: 'usr-42', page: 3, limit: 25 },
@@ -552,6 +553,7 @@ describe('ApiService - Contact & Transaction API Contracts', () => {
         mockAxiosInstance.get.mockResolvedValueOnce({ data: responseData, status: 200 });
 
         const result = await apiService.getAccountTransactions('usr-empty');
+        if (!result.success) throw new Error('expected success');
 
         expect(result.data.transactions).toEqual([]);
         expect(result.data.total).toBe(0);

@@ -80,14 +80,14 @@ function formatExactDecimal(
       if (targetDecimals === 0) {
         const nextDigit = parseInt(cleanFrac[0], 10);
         if (nextDigit >= 5) {
-          cleanInt = (BigInt(cleanInt) + 1n).toString();
+          cleanInt = (BigInt(cleanInt) + BigInt(1)).toString();
         }
         cleanFrac = '';
       } else {
         const nextDigit = parseInt(cleanFrac[targetDecimals], 10);
         const truncatedFrac = cleanFrac.slice(0, targetDecimals);
         if (nextDigit >= 5) {
-          const combined = BigInt(cleanInt + truncatedFrac) + 1n;
+          const combined = BigInt(cleanInt + truncatedFrac) + BigInt(1);
           const combinedStr = combined.toString();
           const totalDigits = cleanInt.length + targetDecimals;
           const padded = combinedStr.padStart(totalDigits, '0');
@@ -296,7 +296,7 @@ export function formatTransactionDate(
  * @returns Formatted address string
  */
 export function formatAddress(address: string, startChars: number = 6, endChars: number = 4): string {
-  if (!address || address.length < startChars + endChars) {
+  if (!address || address.length <= startChars + endChars) {
     return address;
   }
   return `${address.slice(0, startChars)}...${address.slice(-endChars)}`;
@@ -530,7 +530,13 @@ export function truncateText(text: string, maxLength: number, suffix: string = '
   if (text.length <= maxLength) {
     return text;
   }
-  return text.slice(0, maxLength - suffix.length) + suffix;
+  const keep = maxLength - suffix.length;
+  const sliced = text.slice(0, keep);
+  // Prefer breaking at the last word boundary inside the window so the suffix
+  // does not split a word when a space is available.
+  const lastSpace = sliced.lastIndexOf(' ');
+  const body = lastSpace > 0 ? sliced.slice(0, lastSpace + 1) : sliced;
+  return body + suffix;
 }
 
 export const CHAT_DRAFTS_STORAGE_KEY = "chat_drafts_v1";

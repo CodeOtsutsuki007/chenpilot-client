@@ -8,7 +8,7 @@ import {
   startNewChat,
   loadChatHistory,
   loadConversationsLocally,
-deleteConversation,
+  deleteConversation,
   setCurrentConversation,
 } from "@/store/slices/chatSlice";
 import { ConversationManager } from "@/components/chat/ConversationManager";
@@ -21,6 +21,7 @@ import { X, Menu, PanelLeft, Plus, Bell } from "lucide-react";
 import { cn } from "@/utils/cn";
 import Image from "next/image";
 import { toggleNotificationHistory } from "@/store/slices/uiSlice";
+import { useChatSearch } from "@/hooks/useChatSearch";
 
 interface ChatLayoutProps {
   children: React.ReactNode;
@@ -93,7 +94,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
   }, [pathname, isSearchOpen, openSearch, closeSearch, searchInputRef]);
 
   // Get chat history from Redux store
-  const { chatHistory, currentConversation, conversations, messages } = useAppSelector(
+  const { chatHistory, currentConversation, conversations, messages = [] } = useAppSelector(
     (state) => state.chat,
   );
   const notifications = useAppSelector((state) => state.ui.notifications) || [];
@@ -305,6 +306,23 @@ const confirmDeleteChat = async (conversationId: string) => {
             {!sidebarCollapsed && (
               <div className="flex items-center space-x-1">
                 <button
+                  data-testid="desktop-notifications-button"
+                  onClick={() => dispatch(toggleNotificationHistory())}
+                  aria-label="View notification history"
+                  className="relative p-2 text-[#C4B5FD] hover:bg-gray-800/50 rounded transition-colors"
+                  title="Notification history"
+                >
+                  <Bell className="h-5 w-5" />
+                  {unreadCount > 0 && (
+                    <span
+                      data-testid="desktop-unread-badge"
+                      className="absolute top-1 right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-purple-500 text-[9px] font-bold text-white"
+                    >
+                      {unreadCount > 9 ? "9+" : unreadCount}
+                    </span>
+                  )}
+                </button>
+                <button
                   data-testid="collapse-sidebar-button"
                   onClick={toggleSidebar}
                   className="hidden lg:flex p-2 text-[#C4B5FD] hover:bg-gray-800/50 rounded transition-colors"
@@ -323,35 +341,6 @@ const confirmDeleteChat = async (conversationId: string) => {
                   }}
                   className="lg:hidden text-gray-400 hover:text-white"
                   aria-label="Close navigation menu"
-                >
-                  <X className="h-5 w-5" />
-                </Button>
-              </div>
-            </div>
-
-            {!sidebarCollapsed && (
-              <div className="absolute top-4 right-4 flex items-center space-x-1">
-                <button
-                  data-testid="desktop-notifications-button"
-                  onClick={() => dispatch(toggleNotificationHistory())}
-                  aria-label="View notification history"
-                  className="relative p-2 text-[#C4B5FD] hover:bg-gray-800/50 rounded transition-colors"
-                  title="Notification history"
-                >
-                  <Bell className="h-5 w-5" />
-                  {unreadCount > 0 && (
-                    <span
-                      data-testid="desktop-unread-badge"
-                      className="absolute top-1 right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-purple-500 text-[9px] font-bold text-white"
-                    >
-                      {unreadCount > 9 ? "9+" : unreadCount}
-                    </span>
-                  )}
-                </button>
-                <button
-                  onClick={toggleSidebar}
-                  className="p-2 text-[#C4B5FD] hover:bg-gray-800/50 rounded transition-colors"
-                  title="Collapse sidebar"
                 >
                   <X className="h-5 w-5" />
                 </Button>
@@ -440,7 +429,7 @@ const confirmDeleteChat = async (conversationId: string) => {
                 )}
                 title={sidebarCollapsed ? user?.name || user?.email : undefined}
                 aria-expanded={profileMenuOpen}
-                aria-label="User profile menu"
+                aria-label={`User profile menu — ${user?.name || user?.email || "user"}`}
               >
                 <div className="flex items-center space-x-3">
                   <div className="w-8 h-8 bg-gray-600 rounded-full flex items-center justify-center">
@@ -469,60 +458,45 @@ const confirmDeleteChat = async (conversationId: string) => {
                   ))}
               </button>
 
-{/* Profile Menu Dropdown */}
-{profileMenuOpen && !sidebarCollapsed && (
-  <div className="absolute bottom-full left-0 right-0 mb-2 bg-gray-800/95 backdrop-blur-sm rounded-xl shadow-2xl border border-gray-700 overflow-hidden">
-    {profileMenuItems.map((item) => {
-      const active = isNavItemActive(item.href);
+            {/* Profile Menu Dropdown */}
+            {profileMenuOpen && !sidebarCollapsed && (
+              <div className="absolute bottom-full left-0 right-0 mb-2 bg-gray-800/95 backdrop-blur-sm rounded-xl shadow-2xl border border-gray-700 overflow-hidden">
+                {profileMenuItems.map((item) => {
+                  const active = isNavItemActive(item.href);
 
-      return (
-        <button
-          key={item.name}
-          onClick={() => handleNavigation(item.href)}
-          aria-current={active ? "page" : undefined}
-          className={cn(
-            "w-full flex items-center space-x-3 px-4 py-3 text-sm transition-all duration-200",
-            active
-              ? "bg-purple-700/40 text-white font-medium border-l-2 border-purple-400"
-              : "text-gray-200 hover:bg-gray-700/50",
-          )}
-        >
-          <span>{item.name}</span>
-        </button>
-      );
-    })}
-
-    <div className="border-t border-gray-700">
-      <button
-        onClick={handleLogout}
-        className="w-full flex items-center space-x-3 px-4 py-3 text-sm text-red-400 hover:bg-red-900/20 transition-all duration-200"
-      >
-        {/* Preserve the existing logout button contents here */}
-      </button>
-    </div>
-  </div>
-)}
-                      >
-                        <span>Sign Out</span>
-                      </button>
-                    );
-                  })}
-                  <div className="border-t border-gray-700">
-                    <div className="flex items-center justify-between px-4 py-3">
-                      <span className="text-sm text-gray-200">Theme</span>
-                      <ThemeToggle />
-                    </div>
-                  </div>
-                  <div className="border-t border-gray-700">
+                  return (
                     <button
-                      onClick={handleLogout}
-                      className="w-full flex items-center space-x-3 px-4 py-3 text-sm text-red-400 hover:bg-red-900/20 transition-all duration-200"
+                      key={item.name}
+                      onClick={() => handleNavigation(item.href)}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "w-full flex items-center space-x-3 px-4 py-3 text-sm transition-all duration-200",
+                        active
+                          ? "bg-purple-700/40 text-white font-medium border-l-2 border-purple-400"
+                          : "text-gray-200 hover:bg-gray-700/50",
+                      )}
                     >
-                      <span>Sign Out</span>
+                      <span>{item.name}</span>
                     </button>
+                  );
+                })}
+
+                <div className="border-t border-gray-700">
+                  <div className="flex items-center justify-between px-4 py-3">
+                    <span className="text-sm text-gray-200">Theme</span>
+                    <ThemeToggle />
                   </div>
                 </div>
-              )}
+                <div className="border-t border-gray-700">
+                  <button
+                    onClick={handleLogout}
+                    className="w-full flex items-center space-x-3 px-4 py-3 text-sm text-red-400 hover:bg-red-900/20 transition-all duration-200"
+                  >
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              </div>
+            )}
             </div>
           </div>
         </div>

@@ -1,7 +1,6 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
 import SettingsPage from './page';
-import { push } from 'next/navigation';
 
 vi.mock('@/components/layout/ChatLayout', () => ({
   ChatLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -42,7 +41,7 @@ vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() 
 import apiService from '@/services/api';
 
 const deleteAccountMock = vi.mocked(apiService.deleteAccount);
-const pushMock = vi.mocked(push);
+const pushMock = vi.fn();
 const toastSuccess = vi.mocked(toast.success);
 
 const renderPage = () => render(<SettingsPage />);
@@ -75,7 +74,7 @@ test('final deletion review names the account and does not default-focus confirm
 });
 
 test('confirming the final review calls the delete endpoint', async () => {
-  deleteAccountMock.mockResolvedValue({ api: true, removed: [], remaining: [] });
+  deleteAccountMock.mockResolvedValue({ api: true, token: true, conversations: true, drafts: true, removed: [], remaining: [], onChainHistoryDeleted: false });
   renderPage();
   const dialog = openDeletionReview();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Delete Account' }));

@@ -6,18 +6,14 @@
  * test real integration behaviour rather than mocking them away.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SendPaymentForm } from '../SendPaymentForm';
 import { SUPPORTED_ASSETS } from '@/types';
 
 // Minimal Contact fixture
-const CONTACTS = [] as any[];
-
-const SENDER_ADDRESS = 'GSENDERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-const OTHER_ADDRESS  = 'GRECIPIENTA AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
-  .replace(' ', ''); // valid G+55 chars
+const CONTACTS: never[] = [];
 
 // Build a valid 56-char G-address for sender and a different recipient
 const G55 = 'A'.repeat(55);
@@ -177,15 +173,6 @@ describe('SendPaymentForm — unified asset list', () => {
   });
 });
 
-// The following suite was merged into this file; it keeps its own imports below.
-const __secondSuiteMarker = true;
-'use client';
-
-import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
-import { SendPaymentForm } from '../SendPaymentForm';
-
 // #219 — preselect contact from initialContactId
 
 vi.mock('react-hot-toast', () => ({
@@ -201,7 +188,7 @@ vi.mock('../ContactPicker', () => ({
 const ADDR_A = 'G' + 'A'.repeat(55);
 const ADDR_B = 'G' + 'B'.repeat(55);
 
-const contacts = [
+const contacts: { id: string; name: string; address: string; tokenType: 'XLM' | 'USDC' }[] = [
   {
     id: 'c1',
     name: 'Alice',

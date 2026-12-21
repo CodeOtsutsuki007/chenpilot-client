@@ -1,38 +1,56 @@
-﻿"use client";
+'use client';
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { useAppSelector } from "@/store";
-import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
-import { ChatLayout } from "@/components/layout/ChatLayout";
-import apiService from "@/services/api";
-import type { PromptVersion, PromptVersionRecord } from "@/types";
-import { buildLoginUrl, getCurrentPath } from '@/utils/authRedirect';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useAppDispatch, useAppSelector } from '@/store';
+import {
+  getAccountStatus,
+  getBalance,
+  getStellarNetworkStatus,
+  getAccountTransactions,
+} from '@/store/slices/accountSlice';
+import { loadUser } from '@/store/slices/authSlice';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { ChatLayout } from '@/components/layout/ChatLayout';
+import TransactionTable from '@/components/dashboard/TransactionTable';
+import LiquidityPoolStats from '@/components/widgets/LiquidityPoolStats';
+import {
+  Activity,
+  Clipboard,
+  Copy,
+  Loader2,
+  RefreshCw,
+  Wallet,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import apiService from '@/services/api';
+import { PromptVersion, PromptVersionRecord } from '@/types';
+import { formatAddress, formatTokenAmount } from '@/utils/format';
 
-const DEFAULT_TEST_INPUT = "Help a user move idle USDC into the highest-yield low-risk strategy.";
+const DEFAULT_TEST_INPUT = 'Help a user move idle USDC into the highest-yield low-risk strategy.';
 const DEFAULT_VARIABLES = JSON.stringify(
   {
-    agentName: "ChenPilot",
-    userName: "Ada",
-    network: "mainnet",
-    riskLevel: "low",
-    tone: "clear and confident",
+    agentName: 'ChenPilot',
+    userName: 'Ada',
+    network: 'mainnet',
+    riskLevel: 'low',
+    tone: 'clear and confident',
   },
   null,
   2,
 );
 
 function isRecord(value: unknown): value is PromptVersionRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function getString(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0 ? value : null;
+  return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
 function getBoolean(value: unknown): boolean | null {
-  return typeof value === "boolean" ? value : null;
+  return typeof value === 'boolean' ? value : null;
 }
 
 function getArray(value: unknown): unknown[] {
@@ -40,13 +58,8 @@ function getArray(value: unknown): unknown[] {
 }
 
 function extractVersionRecords(payload: unknown): PromptVersionRecord[] {
-  if (Array.isArray(payload)) {
-    return payload.filter(isRecord);
-  }
-
-  if (!isRecord(payload)) {
-    return [];
-  }
+  if (Array.isArray(payload)) return payload.filter(isRecord);
+  if (!isRecord(payload)) return [];
 
   const directCollections = [payload.versions, payload.data, payload.items, payload.results];
   for (const candidate of directCollections) {
@@ -62,54 +75,92 @@ function extractVersionRecords(payload: unknown): PromptVersionRecord[] {
   return [];
 }
 
+function getTemplate(record: PromptVersionRecord): string {
+  return (
+    getString(record.template) ??
+    getString(record.prompt) ??
+    getString(record.systemPrompt) ??
+    getString(record.content) ??
+    getString(record.body) ??
+    getString(record.text) ??
+    ''
+  );
+}
+
+function getLabel(record: PromptVersionRecord, fallbackIndex: number): string {
+  return (
+    getString(record.name) ??
+    getString(record.title) ??
+    getString(record.label) ??
+    getString(record.version) ??
+    `Template ${fallbackIndex + 1}`
+  );
+}
+
 function normalizeVersion(record: PromptVersionRecord, index: number): PromptVersion {
   const id = getString(record.id) ?? getString(record._id) ?? getString(record.uuid) ?? `version-${index + 1}`;
   const tags = getArray(record.tags)
-    .map((tag) => (typeof tag === "string" ? tag.trim() : ""))
+    .map((tag) => (typeof tag === 'string' ? tag.trim() : ''))
     .filter(Boolean);
+  const activeFlag =
+    getBoolean(record.isActive) ??
+    getBoolean(record.active) ??
+    getBoolean(record.is_active) ??
+    getString(record.status)?.toLowerCase() === 'active';
 
   return {
     id,
-    label: getString(record.name) ?? getString(record.title) ?? `Template ${index + 1}`,
-    description: getString(record.description) ?? "No description provided for this prompt version.",
-    template: getString(record.template) ?? getString(record.prompt) ?? "",
+    label: getLabel(record, index),
+    description:
+      getString(record.description) ??
+      getString(record.summary) ??
+      getString(record.notes) ??
+      'No description provided for this prompt version.',
+    template: getTemplate(record),
     version: getString(record.version) ?? id,
-    isActive: getBoolean(record.isActive) ?? getBoolean(record.active) ?? false,
-    createdAt: getString(record.createdAt) ?? getString(record.created_at) ?? null,
-    updatedAt: getString(record.updatedAt) ?? getString(record.updated_at) ?? null,
+    isActive: Boolean(activeFlag),
+    createdAt: getString(record.createdAt) ?? getString(record.created_at) ?? getString(record.insertedAt) ?? null,
+    updatedAt: getString(record.updatedAt) ?? getString(record.updated_at) ?? getString(record.modifiedAt) ?? null,
     tags,
     raw: record,
   };
 }
 
+function safelyFormatDate(value: string | null): string {
+  if (!value) return 'Unknown';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+}
+
 function parseVariables(rawValue: string): { parsed: Record<string, string>; error: string | null } {
   try {
     const value = JSON.parse(rawValue) as unknown;
-
-    if (!isRecord(value)) {
-      return { parsed: {}, error: "Variables must be a JSON object." };
-    }
+    if (!isRecord(value)) return { parsed: {}, error: 'Variables must be a JSON object.' };
 
     const flattened = Object.entries(value).reduce<Record<string, string>>((accumulator, [key, entry]) => {
-      accumulator[key] = entry == null ? "" : typeof entry === "string" ? entry : JSON.stringify(entry);
+      accumulator[key] =
+        entry === null || entry === undefined
+          ? ''
+          : typeof entry === 'string'
+            ? entry
+            : JSON.stringify(entry);
       return accumulator;
     }, {});
     return { parsed: flattened, error: null };
   } catch {
-    return { parsed: {}, error: "Variables JSON is invalid." };
+    return { parsed: {}, error: 'Variables JSON is invalid.' };
   }
 }
 
 function renderTemplate(template: string, variables: Record<string, string>): string {
   return template
-    .replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_, key: string) => variables[key] ?? `{{${key}}}`)
-    .replace(/\$\{\s*([a-zA-Z0-9_.-]+)\s*\}/g, (_, key: string) => variables[key] ?? `\${${key}}`);
+    .replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (match, key: string) => variables[key] ?? match)
+    .replace(/\$\{\s*([a-zA-Z0-9_.-]+)\s*\}/g, (match, key: string) => variables[key] ?? match);
 }
 
 function getPlaceholders(template: string): string[] {
   const matches = template.match(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}|\$\{\s*([a-zA-Z0-9_.-]+)\s*\}/g) ?? [];
-  const normalized = matches.map((placeholder) => placeholder.replace(/^\{\{\s*|\s*\}\}$|^\$\{\s*|\s*\}$/g, ""));
-  return Array.from(new Set(normalized));
+  return Array.from(new Set(matches.map((placeholder) => placeholder.replace(/^\{\{\s*|\s*\}\}$|^\$\{\s*|\s*\}$/g, ''))));
 }
 
 export default function DashboardPage() {
@@ -131,7 +182,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!isAuthenticated) {
-      router.replace(buildLoginUrl(getCurrentPath()));
+      router.push('/auth/login');
       return;
     }
     dispatch(loadUser());
@@ -155,28 +206,24 @@ export default function DashboardPage() {
       const response = await apiService.getPromptVersions();
       const normalizedVersions = extractVersionRecords(response).map(normalizeVersion);
       setVersions(normalizedVersions);
-      setSelectedId((currentSelectedId) => {
-        if (currentSelectedId && normalizedVersions.some((version) => version.id === currentSelectedId)) {
-          return currentSelectedId;
-        }
-        return normalizedVersions.find((version) => version.isActive)?.id ?? normalizedVersions[0]?.id ?? null;
-      });
+      setSelectedId((currentSelectedId) =>
+        currentSelectedId && normalizedVersions.some((version) => version.id === currentSelectedId)
+          ? currentSelectedId
+          : normalizedVersions.find((version) => version.isActive)?.id ?? normalizedVersions[0]?.id ?? null,
+      );
     } catch (requestError: unknown) {
-      const message = requestError instanceof Error ? requestError.message : "Failed to load prompt versions.";
+      const message = requestError instanceof Error ? requestError.message : 'Failed to load prompt versions.';
       setError(message);
+      toast.error(message);
     } finally {
       setIsLoadingVersions(false);
       setIsRefreshing(false);
     }
-  }, [dispatch, user?.id, currentPage, pageSize]);
+  };
 
   useEffect(() => {
-    if (!isAuthenticated) {
-      router.replace(buildLoginUrl(getCurrentPath()));
-      return;
-    }
-    void loadVersions();
-  }, [isAuthenticated, router]);
+    if (isAuthenticated) void loadVersions();
+  }, [isAuthenticated]);
 
   const selectedVersion = useMemo(
     () => versions.find((version) => version.id === selectedId) ?? versions[0] ?? null,
@@ -186,31 +233,20 @@ export default function DashboardPage() {
   const parsedVariables = useMemo(() => {
     const { parsed, error: parseError } = parseVariables(variablesText);
     return {
-      variables: {
-        ...parsed,
-        input: testInput,
-        userInput: testInput,
-        user_query: testInput,
-      } as Record<string, string>,
+      variables: { ...parsed, input: testInput, userInput: testInput, user_query: testInput } as Record<string, string>,
       error: parseError,
     };
   }, [testInput, variablesText]);
-
-  const renderedPrompt = useMemo(() => {
-    if (!selectedVersion) {
-      return "";
-    }
-    return renderTemplate(selectedVersion.template, parsedVariables.variables);
-  }, [parsedVariables.variables, selectedVersion]);
-
-  const unresolvedPlaceholders = useMemo(() => {
-    if (!selectedVersion) {
-      return [];
-    }
-    return getPlaceholders(selectedVersion.template).filter(
-      (placeholder) => parsedVariables.variables[placeholder] === undefined,
-    );
-  }, [parsedVariables.variables, selectedVersion]);
+  const renderedPrompt = useMemo(
+    () => selectedVersion ? renderTemplate(selectedVersion.template, parsedVariables.variables) : '',
+    [parsedVariables.variables, selectedVersion],
+  );
+  const unresolvedPlaceholders = useMemo(
+    () => selectedVersion
+      ? getPlaceholders(selectedVersion.template).filter((placeholder) => parsedVariables.variables[placeholder] === undefined)
+      : [],
+    [parsedVariables.variables, selectedVersion],
+  );
 
   const handleActivate = async () => {
     if (!selectedVersion || selectedVersion.isActive) return;
@@ -218,16 +254,13 @@ export default function DashboardPage() {
     try {
       await apiService.activatePromptVersion(selectedVersion.id);
       setVersions((currentVersions) =>
-        currentVersions.map((version) => ({
-          ...version,
-          isActive: version.id === selectedVersion.id,
-        })),
+        currentVersions.map((version) => ({ ...version, isActive: version.id === selectedVersion.id })),
       );
+      toast.success(`${selectedVersion.label} is now active`);
     } catch (requestError: unknown) {
-      const message = requestError instanceof Error ? requestError.message : "Failed to activate the selected version.";
-      setError(message);
+      toast.error(requestError instanceof Error ? requestError.message : 'Failed to activate the selected version.');
     } finally {
-      setIsDeploying(false);
+      setIsActivating(false);
     }
   };
 
@@ -239,159 +272,179 @@ export default function DashboardPage() {
       toast.error(`Unable to copy ${label.toLowerCase()}.`);
     }
   };
-  const quickActions = [
-    {
-      title: 'Send Payment',
-      description: 'Transfer native XLM or custom anchored assets',
-      icon: <Send className="h-5 w-5 text-cyan-400" />,
-      action: () => router.push('/send'),
-    },
-    {
-      title: 'View Transactions',
-      description: 'Check complete ledger history and operations',
-      icon: <Coins className="h-5 w-5 text-emerald-400" />,
-      action: () => router.push('/transactions'),
-    },
-    {
-      title: 'Manage Contacts',
-      description: 'Save Stellar addresses for fast recurring transfers',
-      icon: <Users className="h-5 w-5 text-indigo-400" />,
-      action: () => router.push('/contacts'),
-    },
-  ];
 
   if (!isAuthenticated) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#060816] text-white">
         <div className="text-center">
-          <p className="text-lg text-slate-300">Redirecting to login...</p>
+          <Loader2 className="mx-auto h-10 w-10 animate-spin text-cyan-400" />
+          <p className="mt-4 text-sm text-slate-300">Redirecting to login...</p>
         </div>
       </div>
     );
   }
 
-  const activePublicKey =
-    status?.publicKey ||
-    status?.address ||
-    user?.publicKey ||
-    user?.address ||
-    '';
-
   return (
     <ChatLayout>
       <div className="h-full overflow-auto bg-[#060816] text-white">
-        <div className="mx-auto flex max-w-6xl flex-col gap-6 p-6">
-          <section className="rounded-3xl border border-white/10 bg-slate-950/70 p-6 shadow-2xl shadow-cyan-950/20">
-            <h1 className="text-3xl font-semibold">Prompt version dashboard</h1>
-            <p className="mt-2 text-sm text-slate-300">
-              Review or promote prompt versions for {user?.name ?? "your account"}.
-            </p>
+        <main className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
+          <section className="grid gap-4 lg:grid-cols-3">
+            <Card title={`Welcome back, ${user?.name || 'User'}`} subtitle="Your account overview">
+              <p className="text-sm text-gray-300">
+                Account {status?.isDeployed ? 'deployed' : 'not deployed'} · {status?.isFunded ? 'funded' : 'awaiting funding'}
+              </p>
+              {status?.address && (
+                <div className="mt-3 flex items-center gap-2">
+                  <code className="break-all text-xs">{formatAddress(status.address)}</code>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => void copyText(status.address, 'Address')} aria-label="Copy account address">
+                    <Copy className="h-4 w-4" />
+                  </Button>
+                </div>
+              )}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Button type="button" onClick={() => router.push('/chat')}>Chat with AI</Button>
+                <Button type="button" variant="secondary" onClick={() => router.push('/contacts')}>Manage contacts</Button>
+              </div>
+            </Card>
+
+            <Card title="Wallet balance" subtitle="Current account balance">
+              <div className="flex items-center gap-3">
+                <Wallet className="h-6 w-6 text-cyan-300" />
+                <span className="text-2xl font-semibold">{balance ? formatTokenAmount(balance.balance, 4, 'STRK') : '0.00 STRK'}</span>
+              </div>
+            </Card>
+
+            <Card title="Stellar network" subtitle="Live network status">
+              <div className="flex items-center gap-2">
+                <Activity className="h-5 w-5 text-emerald-400" />
+                <span className="capitalize">{network.status}</span>
+              </div>
+              <p className="mt-2 text-sm text-gray-400">Latest ledger: {network.latestLedger ?? 'Loading...'}</p>
+            </Card>
           </section>
 
-          {error && (
-            <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
-              {error}
-            </div>
-          )}
-
-          <div className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
-            <Card>
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <h2 className="text-xl font-semibold">Prompt versions</h2>
-                <Button
-                  variant="secondary"
-                  onClick={() => void loadVersions(true)}
-                  disabled={isRefreshing || isLoading}
-                >
-                  {isRefreshing ? "Refreshing..." : "Refresh"}
-                </Button>
-              </div>
-
-              {isLoading ? (
-                <p className="text-sm text-slate-300">Loading prompt versions…</p>
-              ) : versions.length === 0 ? (
-                <p className="text-sm text-slate-300">No prompt versions available yet.</p>
+          <section className="grid gap-4 lg:grid-cols-2">
+            <Card title="Liquidity pool statistics">
+              <LiquidityPoolStats />
+            </Card>
+            <Card title="Recent activity">
+              {messages.length ? (
+                <p className="text-gray-300">{messages.length} recent chat message{messages.length === 1 ? '' : 's'}.</p>
               ) : (
+                <p className="text-gray-400">No recent activity. Start a conversation with the AI agent.</p>
+              )}
+              <Button type="button" className="mt-4" onClick={() => router.push('/chat')}>Open chat</Button>
+            </Card>
+          </section>
+
+          <section>
+            <div className="mb-3 flex items-center justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-semibold">On-chain transaction history</h2>
+                <p className="text-sm text-gray-400">Recent transactions for your account.</p>
+              </div>
+              <Button type="button" variant="secondary" onClick={() => setCurrentPage(1)}>
+                <RefreshCw className="mr-2 h-4 w-4" />
+                Refresh
+              </Button>
+            </div>
+            <TransactionTable
+              transactions={transactions.transactions}
+              isLoading={transactions.isLoading}
+              error={transactions.error}
+              currentPage={currentPage}
+              pageSize={pageSize}
+              totalCount={transactions.transactions.length}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+              }}
+              accountAddress={status?.address}
+            />
+          </section>
+
+          <section className="rounded-3xl border border-white/10 bg-slate-950/70 p-6 shadow-2xl shadow-cyan-950/20">
+            <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="text-2xl font-semibold">Prompt version manager</h2>
+                <p className="mt-2 text-sm text-slate-300">
+                  Inspect versions, simulate template output, and activate the selected prompt.
+                </p>
+              </div>
+              <Button type="button" variant="secondary" onClick={() => void loadVersions(true)} disabled={isRefreshing}>
+                {isRefreshing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+                Refresh versions
+              </Button>
+            </div>
+
+            {error && <p role="alert" className="mb-4 text-sm text-red-300">{error}</p>}
+            {isLoadingVersions ? (
+              <div className="py-8 text-center text-slate-300">Loading prompt versions...</div>
+            ) : versions.length === 0 ? (
+              <div className="rounded-xl border border-white/10 p-5 text-sm text-slate-300">
+                No prompt versions are available.
+              </div>
+            ) : (
+              <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                 <div className="space-y-3">
                   {versions.map((version) => (
                     <button
-                      key={version.id}
                       type="button"
+                      key={version.id}
                       onClick={() => setSelectedId(version.id)}
-                      className={`w-full rounded-xl border p-3 text-left transition ${
-                        selectedVersion?.id === version.id
-                          ? "border-cyan-400 bg-cyan-500/10"
-                          : "border-white/10 bg-slate-900/50 hover:border-white/20"
-                      }`}
+                      className={`w-full rounded-xl border p-4 text-left transition ${selectedId === version.id ? 'border-cyan-400 bg-cyan-400/10' : 'border-white/10 bg-slate-900/60 hover:border-white/30'}`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-white">{version.label}</span>
-                        {version.isActive && (
-                          <span className="rounded-full bg-green-500/20 px-2 py-0.5 text-[10px] uppercase tracking-wide text-green-300">
-                            Active
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 text-xs text-slate-400">{version.description}</p>
+                      <span className="flex items-center justify-between gap-3">
+                        <span className="font-medium">{version.label}</span>
+                        {version.isActive && <span className="text-xs text-emerald-300">Active</span>}
+                      </span>
+                      <span className="mt-2 block text-xs text-slate-400">{version.description}</span>
                     </button>
                   ))}
                 </div>
-              )}
-            </Card>
 
-            <Card>
-              <h2 className="text-xl font-semibold">Preview</h2>
-              {selectedVersion ? (
-                <div className="mt-4 space-y-4">
-                  <div className="rounded-xl border border-white/10 bg-slate-900/60 p-3 text-sm whitespace-pre-wrap text-slate-200">
-                    {renderedPrompt || "Select a prompt version to preview it."}
+                {selectedVersion && (
+                  <div className="space-y-5">
+                    <Card title={selectedVersion.label} subtitle={`Version ${selectedVersion.version} · Created ${safelyFormatDate(selectedVersion.createdAt)}`}>
+                      <p className="text-sm text-slate-300">{selectedVersion.description}</p>
+                      <p className="mt-2 text-xs text-slate-500">Currently active: {activeVersion?.label ?? 'None'}</p>
+                      <Button type="button" className="mt-4" onClick={() => void handleActivate()} disabled={selectedVersion.isActive || isActivating}>
+                        {isActivating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        {selectedVersion.isActive ? 'Active version' : 'Activate version'}
+                      </Button>
+                    </Card>
+
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <label className="block text-sm text-slate-300">
+                        Test input
+                        <textarea value={testInput} onChange={(event) => setTestInput(event.target.value)} rows={4} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 p-3 text-white" />
+                      </label>
+                      <label className="block text-sm text-slate-300">
+                        Variables (JSON)
+                        <textarea value={variablesText} onChange={(event) => setVariablesText(event.target.value)} rows={4} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 p-3 font-mono text-white" />
+                      </label>
+                    </div>
+                    {parsedVariables.error && <p role="alert" className="text-sm text-amber-300">{parsedVariables.error}</p>}
+                    {unresolvedPlaceholders.length > 0 && (
+                      <p className="text-sm text-amber-300">Unresolved variables: {unresolvedPlaceholders.join(', ')}</p>
+                    )}
+                    <div className="rounded-xl border border-white/10 bg-black/30 p-4">
+                      <div className="mb-3 flex items-center justify-between">
+                        <h3 className="font-medium">Rendered prompt preview</h3>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => void copyText(renderedPrompt, 'Prompt')}>
+                          <Clipboard className="mr-2 h-4 w-4" /> Copy
+                        </Button>
+                      </div>
+                      <pre className="whitespace-pre-wrap break-words text-sm text-slate-200">{renderedPrompt || 'No template content available.'}</pre>
+                    </div>
                   </div>
-                  <Button onClick={handleActivate} disabled={isActivating || selectedVersion.isActive}>
-                    {isActivating ? "Activating..." : selectedVersion.isActive ? "Active" : "Activate version"}
-                  </Button>
-                </div>
-              ) : (
-                <p className="mt-4 text-sm text-slate-300">No version selected.</p>
-              )}
-            </Card>
-          </div>
-
-          <Card>
-            <div className="space-y-4">
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-200">Test input</label>
-                <textarea
-                  value={testInput}
-                  onChange={(event) => setTestInput(event.target.value)}
-                  className="min-h-[100px] w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm text-white"
-                />
+                )}
               </div>
-
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-200">Variables (JSON)</label>
-                <textarea
-                  value={variablesText}
-                  onChange={(event) => setVariablesText(event.target.value)}
-                  className="min-h-[140px] w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm text-white font-mono"
-                />
-              </div>
-
-              {parsedVariables.error && (
-                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
-                  {parsedVariables.error}
-                </div>
-              )}
-
-              {unresolvedPlaceholders.length > 0 && (
-                <div className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-3 text-sm text-cyan-200">
-                  Missing variables: {unresolvedPlaceholders.join(", ")}
-                </div>
-              )}
-            </div>
-          </Card>
-        </div>
+            )}
+          </section>
+        </main>
       </div>
     </ChatLayout>
   );
 }
-```

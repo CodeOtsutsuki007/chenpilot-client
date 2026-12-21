@@ -165,7 +165,7 @@ export interface Contact {
 export interface CreateContactRequest {
   name: string;
   address: string;
-  tokenType: TokenType;
+  tokenType: TokenType | "STRK";
   defaultMemo?: string;
   defaultMemoType?: ContactMemoType;
   note?: string;
@@ -174,9 +174,11 @@ export interface CreateContactRequest {
 export interface UpdateContactRequest {
   name?: string;
   address?: string;
-  tokenType?: TokenType;
+  tokenType?: TokenType | "STRK";
   defaultMemo?: string;
   defaultMemoType?: ContactMemoType;
+  note?: string;
+  isFavorite?: boolean;
 }
 
 /**
@@ -315,7 +317,6 @@ export interface StellarTransaction {
    */
   memo_type?: "text" | "id" | "hash" | "return";
   direction?: TransactionDirection;
-  memo?: string;
 }
 
 /**
@@ -659,6 +660,8 @@ export interface ContactsState {
     update: Record<string, string>;
     delete: Record<string, string>;
   };
+  /** Contacts optimistically removed pending backend confirmation (undo window). */
+  pendingDeletion: Contact[];
 }
 
 export interface ChatState {
@@ -711,6 +714,7 @@ export interface ButtonProps {
   onClick?: () => void;
   type?: "button" | "submit" | "reset";
   className?: string;
+  title?: string;
 }
 
 export interface InputProps
@@ -733,7 +737,7 @@ export interface ModalProps {
   danger?: boolean;
 }
 
-export interface CardProps {
+export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   title?: string;
   subtitle?: string;
   children: React.ReactNode;
@@ -942,7 +946,7 @@ export interface ContactPickerState {
 }
 
 export interface ContactPickerProps {
-  contacts: Contact[];
+  contacts: Array<Contact | ContactSelection>;
   onSelect: (contact: ContactSelection) => void;
   onClose: () => void;
   isOpen: boolean;

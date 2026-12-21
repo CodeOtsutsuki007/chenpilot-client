@@ -8,16 +8,21 @@ import { logger, sanitizeLogValue } from './logger';
 // value) so an accidental space doesn't block sign-in; see normalizeEmail (#259).
 export const emailSchema = z
   .string()
-  .trim()
   .min(1, 'Email is required')
-  .email('Please enter a valid email address');
+  .refine((value) => value.trim().length > 0, 'Email is required')
+  // Validate the trimmed value without transforming it, so the field keeps
+  // what the user typed while the submitted payload is normalized (#259).
+  .refine(
+    (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()),
+    'Please enter a valid email address',
+  );
 
 // Password validation schema
 export const passwordSchema = z
   .string()
   .min(1, 'Password is required')
   .min(8, 'Password must be at least 8 characters')
-  .regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, 'Password must contain at least one uppercase letter, one lowercase letter, and one number');
+  .regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^a-zA-Z0-9])/, 'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character');
 
 // Name validation schema
 export const nameSchema = z
@@ -40,7 +45,9 @@ export const tokenAmountSchema = z
   .string()
   .min(1, VALIDATION_MESSAGES.AMOUNT_REQUIRED)
   .regex(SECURITY_VALIDATION.AMOUNT_REGEX, VALIDATION_MESSAGES.AMOUNT_INVALID_FORMAT)
-  .refine((val) => parseFloat(val) > 0, VALIDATION_MESSAGES.AMOUNT_MUST_BE_POSITIVE);
+  .refine((val) => parseFloat(val) > 0, VALIDATION_MESSAGES.AMOUNT_MUST_BE_POSITIVE)
+  .refine((val) => parseFloat(val) >= PAYMENT_LIMITS.MIN_AMOUNT, VALIDATION_MESSAGES.AMOUNT_EXCEEDS_MIN)
+  .refine((val) => parseFloat(val) <= PAYMENT_LIMITS.MAX_AMOUNT, VALIDATION_MESSAGES.AMOUNT_EXCEEDS_MAX);
 
 export const getAssetPrecision = (tokenType?: string): number => {
   const normalizedType = (tokenType ?? 'XLM').toUpperCase();
@@ -375,7 +382,7 @@ export const sendPaymentSchema = z.object({
     .refine((val) => parseFloat(val) >= PAYMENT_LIMITS.MIN_AMOUNT, VALIDATION_MESSAGES.AMOUNT_EXCEEDS_MIN)
     .refine((val) => parseFloat(val) <= PAYMENT_LIMITS.MAX_AMOUNT, VALIDATION_MESSAGES.AMOUNT_EXCEEDS_MAX),
   tokenType: z.enum(PAYMENT_LIMITS.SUPPORTED_TOKENS, {
-    error: VALIDATION_MESSAGES.TOKEN_TYPE_REQUIRED,
+    error: `Unsupported token type. Supported tokens are: ${PAYMENT_LIMITS.SUPPORTED_TOKENS.join(', ')}`,
   }),
   memo: z.string().optional(),
   memoType: z.enum(PAYMENT_LIMITS.MEMO_TYPES).optional(),

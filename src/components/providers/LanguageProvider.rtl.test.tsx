@@ -133,6 +133,7 @@ describe('Arabic RTL layouts and mixed-direction wallet values (#293)', () => {
       ledger: 54321,
       successful: true,
       memo: 'دفعة إيجار',
+      operation_count: 1,
       operations: [
         {
           id: 'op-1',
@@ -141,6 +142,7 @@ describe('Arabic RTL layouts and mixed-direction wallet values (#293)', () => {
           asset: 'XLM',
           from: fromKey,
           to: toKey,
+          source_account: fromKey,
         },
       ],
     };

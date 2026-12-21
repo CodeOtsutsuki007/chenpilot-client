@@ -128,11 +128,20 @@ export const STORAGE_INVENTORY: readonly StorageKeyInfo[] = [
   {
     key: 'theme',
     area: 'localStorage',
-    owner: 'src/store/slices/uiSlice.ts, src/components/providers/ThemeProvider.tsx',
+    owner: 'src/store/slices/uiSlice.ts, src/components/providers/ThemeProvider.tsx, src/lib/theme.ts',
     lifetime: 'Persistent device preference',
     userScoped: false,
     sensitivity: 'preference',
     contents: 'light | dark',
+  },
+  {
+    key: 'hidden-wallet-assets',
+    area: 'localStorage',
+    owner: 'src/components/dashboard/TrustlinesPanel.tsx',
+    lifetime: 'Persistent device preference',
+    userScoped: false,
+    sensitivity: 'preference',
+    contents: 'JSON list of wallet asset identifiers hidden by the user',
   },
   {
     key: 'language_by_user',

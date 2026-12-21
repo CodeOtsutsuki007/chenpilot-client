@@ -1,5 +1,4 @@
 import axios, { AxiosInstance, AxiosRequestConfig } from "axios";
-import { getSafeApplicationPath } from "@/utils/safeDestination";
 import {
   correlationIdForError,
   extractCorrelationId,
@@ -18,8 +17,6 @@ import {
   UpdateContactRequest,
   SendPaymentRequest,
   BalanceResponse,
-  AgentQueryRequest,
-  AgentQueryResponse,
   ApiResponse,
   SignInActivityPage,
   ChatHistoryPage,
@@ -44,7 +41,7 @@ import agentService, {
   isStateChangingQuery,
   agentErrorMessage,
 } from "./agentService";
-import type { AgentStatus } from "@/types/agent";
+import type { AgentStatus, AgentQueryRequest, AgentQueryResponse } from "@/types/agent";
 import { parseAgentEnvelope, protocolErrorResult } from "./agentEnvelope";
 import { tokenRefreshService } from "./tokenRefreshService";
 import type { MissedEventsPage } from "./socketManager";
@@ -455,9 +452,6 @@ export class ApiService {
 
             if (typeof window !== "undefined") {
               window.location.href = buildLoginUrl(getCurrentPath(), "session-expired");
-              const destination = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-              const next = getSafeApplicationPath(destination, "/chat");
-              window.location.href = `/auth/login?next=${encodeURIComponent(next)}`;
             }
           }
 
@@ -495,9 +489,6 @@ export class ApiService {
 
           if (typeof window !== "undefined") {
             window.location.href = buildLoginUrl(getCurrentPath(), "session-expired");
-            const destination = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-            const next = getSafeApplicationPath(destination, "/chat");
-            window.location.href = `/auth/login?next=${encodeURIComponent(next)}`;
           }
 
           return Promise.reject(refreshError);
@@ -967,6 +958,42 @@ export class ApiService {
     throw new Error("User data export endpoint not found.");
   }
 
+  /**
+   * Delete the account server-side, then clear all local account data.
+   * Local cleanup only runs after the server request resolves; a step-up
+   * challenge is rethrown before anything local is cleared (#255).
+   */
+  async deleteAccount(): Promise<{
+    api: boolean;
+    token: boolean;
+    conversations: boolean;
+    drafts: boolean;
+    removed: string[];
+    remaining: string[];
+    onChainHistoryDeleted: false;
+  }> {
+    const { clearAccountLocalStorage } = await import("@/lib/accountDeletion");
+    let api = false;
+    try {
+      await this.api.delete("/account");
+      api = true;
+    } catch (error) {
+      // A step-up challenge must reach the caller so it can prompt for the
+      // password and retry; local data is never cleared for it (#255).
+      const response = (error as { response?: { status?: number; data?: { code?: string } } })?.response;
+      if (
+        (response?.status === 401 || response?.status === 403) &&
+        response.data?.code === "REAUTH_REQUIRED"
+      ) {
+        throw error;
+      }
+      api = false;
+    }
+    const local = clearAccountLocalStorage();
+    this.token = null;
+    return { api, ...local, onChainHistoryDeleted: false };
+  }
+
   // Starknet account management
 
   async deployAccount(): Promise<
@@ -1402,32 +1429,6 @@ export class ApiService {
 
       throw error;
     }
-  }
-
-  // Payment endpoints
-
-  /**
-   * Submit a payment to the backend. The backend is expected to create and
-   * broadcast the Stellar transaction and return the confirmed result.
-   *
-   * The client must NOT treat a successful response here as the only
-   * authorisation gate — the backend enforces its own authorisation and
-   * balance checks independently.
-   *
-   * @param data - Validated and sanitized `SendPaymentRequest` payload.
-   * @returns Promise resolving to `ApiResponse` containing the transaction hash
-   *          and the ledger-confirmed status of the payment.
-   * @throws {AxiosError} Throws for network or server errors.
-   *
-   * @see docs/API_CONTRACT.md — "Payment Endpoint" section.
-   */
-  async sendPayment(
-    data: SendPaymentRequest,
-  ): Promise<ApiResponse<{ transactionHash: string; status: 'success' | 'failed' }>> {
-    const response = await this.api.post<
-      ApiResponse<{ transactionHash: string; status: 'success' | 'failed' }>
-    >('/payments/send', data);
-    return response.data;
   }
 
   // Agent query

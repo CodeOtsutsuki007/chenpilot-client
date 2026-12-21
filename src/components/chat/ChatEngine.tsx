@@ -20,7 +20,6 @@ import AgentMessage from "@/components/chat/AgentMessage";
 import UserMessage from "@/components/chat/UserMessage";
 import { OfflineIndicator } from "@/components/chat/OfflineIndicator";
 import { TagWidget } from "@/components/chat/TagWidget";
-import { ChatDraftComposer } from "@/components/chat/ChatDraftComposer";
 import type { ChatMessage } from "@/types";
 
 export default function ChatEngine() {
@@ -33,8 +32,6 @@ export default function ChatEngine() {
     isLoading: isChatLoading,
     isTyping,
     isOnline,
-    pendingMessages,
-    streamingResponse,
     currentConversation,
   } = useAppSelector((state) => state.chat);
 
@@ -111,24 +108,7 @@ export default function ChatEngine() {
     toast.success("Copied to clipboard");
   };
 
-  const handleMicClick = () => {
-    if (inputValue.trim()) {
-      void handleSendMessage();
-      return;
-    }
-    if (isVoiceSupported) {
-      if (isVoiceRecording) {
-        stopRecording();
-      } else {
-        void startRecording().catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : "Could not start recording.";
-          toast.error(message);
-        });
-      }
-    } else {
-      toast.error("Voice recording is not supported in this browser.");
-    }
-  };
+
 
   const renderInput = (isSticky = false) => (
     <div className={`w-full ${isSticky ? "max-w-4xl mx-auto px-4 py-6" : "max-w-3xl mb-8"}`}>
@@ -189,7 +169,6 @@ export default function ChatEngine() {
           </div>
           <button
             type="button"
-            aria-label={isVoiceRecording ? "Stop recording" : inputValue.trim() ? "Send message" : "Start voice recording"}
             onClick={() => {
               if (inputValue.trim()) {
                 void handleSendMessage();

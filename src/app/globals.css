@@ -137,3 +137,10 @@ body {
 .min-w-0-child > * {
   min-width: 0;
 }
+
+/* Long unbroken values (wallet addresses, hashes, keys) must wrap instead of
+   overflowing their container when text is scaled up (#313). */
+.break-long-value {
+  overflow-wrap: break-word;
+  word-break: break-all;
+}
