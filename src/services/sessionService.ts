@@ -17,6 +17,7 @@ export const DEFAULT_SESSION_CONFIG: SessionConfig = {
 class SessionService {
   private expirationTime: number | null = null;
   private warningTriggeredTime: number | null = null;
+  private warningTimeMs: number | null = null;
   private timeoutId: NodeJS.Timeout | null = null;
   private warningTimeoutId: NodeJS.Timeout | null = null;
   private callbacks = {
@@ -32,6 +33,7 @@ class SessionService {
     // Set expiration time
     this.expirationTime = Date.now() + config.sessionTimeout;
     this.warningTriggeredTime = null;
+    this.warningTimeMs = config.warningTime;
 
     // Calculate when to show warning
     const warningTriggerTime = config.sessionTimeout - config.warningTime;
@@ -47,9 +49,9 @@ class SessionService {
     }, config.sessionTimeout);
 
     // Save session start time to localStorage for cross-tab sync
-    if (typeof window !== 'undefined') {
+    if (typeof window !== "undefined") {
       localStorage.setItem(
-        'session_expiration',
+        "session_expiration",
         this.expirationTime.toString(),
       );
     }
@@ -58,11 +60,11 @@ class SessionService {
   private triggerWarning() {
     this.warningTriggeredTime = Date.now();
     this.callbacks.onWarning.forEach((cb) => cb());
-    console.log('[SessionService] Session expiration warning triggered');
+    console.log("[SessionService] Session expiration warning triggered");
   }
 
   private triggerExpiration() {
-    console.log('[SessionService] Session expired');
+    console.log("[SessionService] Session expired");
     this.callbacks.onExpiration.forEach((cb) => cb());
     this.clearSession();
   }
@@ -71,15 +73,16 @@ class SessionService {
     // Restart the session
     this.startSession(config);
     this.callbacks.onExtend.forEach((cb) => cb());
-    console.log('[SessionService] Session extended');
+    console.log("[SessionService] Session extended");
   }
 
   clearSession() {
     this.clearTimers();
     this.expirationTime = null;
     this.warningTriggeredTime = null;
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('session_expiration');
+    this.warningTimeMs = null;
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("session_expiration");
     }
   }
 
@@ -116,6 +119,43 @@ class SessionService {
     return timeUntilExpiration !== null && timeUntilExpiration > 0;
   }
 
+  /** Reconcile absolute deadlines when browser timers were throttled in a background tab. */
+  reconcileSession() {
+    if (this.expirationTime === null) return;
+
+    const timeUntilExpiration = this.expirationTime - Date.now();
+    if (timeUntilExpiration <= 0) {
+      this.triggerExpiration();
+      return;
+    }
+
+    if (
+      this.warningTriggeredTime === null &&
+      timeUntilExpiration <= (this.warningTimeMs ?? DEFAULT_SESSION_CONFIG.warningTime)
+    ) {
+      this.triggerWarning();
+    }
+  }
+
+  /** Recheck on tab resume; API calls still perform server validation via the 401 interceptor. */
+  setupResumeRevalidation(onResume?: () => void): () => void {
+    if (typeof window === "undefined") return () => undefined;
+
+    const revalidate = () => {
+      if (document.visibilityState === "visible") {
+        this.reconcileSession();
+        if (this.isSessionActive()) onResume?.();
+      }
+    };
+    document.addEventListener("visibilitychange", revalidate);
+    window.addEventListener("pageshow", revalidate);
+
+    return () => {
+      document.removeEventListener("visibilitychange", revalidate);
+      window.removeEventListener("pageshow", revalidate);
+    };
+  }
+
   onWarning(callback: () => void): () => void {
     this.callbacks.onWarning.push(callback);
     return () => {
@@ -145,8 +185,8 @@ class SessionService {
 
   // For cross-tab session tracking
   getStoredExpirationTime(): number | null {
-    if (typeof window === 'undefined') return null;
-    const stored = localStorage.getItem('session_expiration');
+    if (typeof window === "undefined") return null;
+    const stored = localStorage.getItem("session_expiration");
     return stored ? parseInt(stored, 10) : null;
   }
 
@@ -154,15 +194,16 @@ class SessionService {
     const storedTime = this.getStoredExpirationTime();
     if (storedTime) {
       this.expirationTime = storedTime;
+      this.warningTimeMs = DEFAULT_SESSION_CONFIG.warningTime;
     }
   }
 
   // Setup cross-tab synchronization
-  setupCrossTabSync() {
-    if (typeof window === 'undefined') return;
+  setupCrossTabSync(): () => void {
+    if (typeof window === "undefined") return () => undefined;
 
     const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === 'session_expiration') {
+      if (e.key === "session_expiration") {
         if (e.newValue === null) {
           // Session was cleared in another tab
           this.clearSession();
@@ -172,10 +213,12 @@ class SessionService {
           const newExpirationTime = parseInt(e.newValue, 10);
           if (!isNaN(newExpirationTime)) {
             this.expirationTime = newExpirationTime;
+            this.warningTimeMs = DEFAULT_SESSION_CONFIG.warningTime;
             // Restart timers with new expiration time
             const now = Date.now();
             const timeUntilExpiration = newExpirationTime - now;
-            const warningTriggerTime = timeUntilExpiration - DEFAULT_SESSION_CONFIG.warningTime;
+            const warningTriggerTime =
+              timeUntilExpiration - DEFAULT_SESSION_CONFIG.warningTime;
 
             this.clearTimers();
 
@@ -198,11 +241,11 @@ class SessionService {
       }
     };
 
-    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener("storage", handleStorageChange);
 
     // Return cleanup function
     return () => {
-      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener("storage", handleStorageChange);
     };
   }
 }

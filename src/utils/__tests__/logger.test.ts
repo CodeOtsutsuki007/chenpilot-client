@@ -7,6 +7,10 @@ import {
   isSensitiveKey,
   isContentKey,
   isContentLoggingEnabled,
+  CORRELATION_ID_HEADER,
+  extractCorrelationId,
+  setCorrelationIdHeader,
+  correlationIdForError,
 } from "../logger";
 
 describe("logger & high-cardinality log protection (#924)", () => {
@@ -26,7 +30,7 @@ describe("logger & high-cardinality log protection (#924)", () => {
   });
 
   it("is silent in production for info/debug", async () => {
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     vi.resetModules();
     const { logger: prodLogger } = await import("../logger");
     prodLogger.info("hello");
@@ -35,7 +39,7 @@ describe("logger & high-cardinality log protection (#924)", () => {
   });
 
   it("routes error calls through console.error", async () => {
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     vi.resetModules();
     const { logger: devLogger } = await import("../logger");
     devLogger.error("boom");
@@ -48,7 +52,8 @@ describe("logger & high-cardinality log protection (#924)", () => {
       password: "SuperSecretPassword123!",
       secretKey: "SD1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF123456",
       token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-      promptText: "This is a private prompt payload that should not be logged raw.",
+      promptText:
+        "This is a private prompt payload that should not be logged raw.",
     };
 
     const sanitized = sanitizeLogValue(rawPayload) as Record<string, string>;
@@ -72,6 +77,25 @@ describe("logger & high-cardinality log protection (#924)", () => {
 
     const corrId = generateCorrelationId("stellar_tx");
     expect(corrId).toMatch(/^stellar_tx_\d+_[a-z0-9]+$/);
+  });
+
+  it("propagates only validated correlation IDs from HTTP metadata", () => {
+    const headers: Record<string, string> = {};
+    setCorrelationIdHeader(headers, "agent_query_1234_abcd");
+    expect(headers[CORRELATION_ID_HEADER]).toBe("agent_query_1234_abcd");
+    expect(extractCorrelationId({ "X-Correlation-ID": "http_123_abc" })).toBe("http_123_abc");
+    expect(extractCorrelationId({ "X-Correlation-ID": "Bearer secret" })).toBeUndefined();
+  });
+
+  it("finds a correlation ID on Axios-like errors without reading request payloads", () => {
+    expect(correlationIdForError({
+      correlationId: "http_123_abc",
+      config: { data: { prompt: "private prompt", token: "private-token" } },
+    })).toBe("http_123_abc");
+
+    expect(correlationIdForError({
+      config: { headers: { "X-Correlation-ID": "http_456_def" } },
+    })).toBe("http_456_def");
   });
 
   it("truncates excessively long high-cardinality string inputs", () => {

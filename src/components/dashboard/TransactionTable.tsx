@@ -1,7 +1,7 @@
 
 'use client';
 
-import React, { useContext } from 'react';
+import React, { useContext, useRef, useState } from 'react';
 import { ReactReduxContext } from 'react-redux';
 import {
   StellarTransaction,
@@ -35,6 +35,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import TransactionDetailsDrawer, { getTransactionExplorerUrl } from './TransactionDetailsDrawer';
 
 export interface TransactionTableProps {
   transactions: StellarTransaction[];
@@ -427,10 +428,9 @@ export default function TransactionTable({
   activeAccountAddress,
   accountAddress,
 }: TransactionTableProps) {
-  const reduxLanguage = useAppSelector(
-    (state) => state.ui?.language
-  ) as Language | undefined;
-
+  const [selectedTransaction, setSelectedTransaction] = useState<StellarTransaction | null>(null);
+  const selectedRowRef = useRef<HTMLTableRowElement | null>(null);
+  const reduxLanguage = useAppSelector((state) => state.ui?.language) as Language | undefined;
   const currentLanguage = language || reduxLanguage || 'en';
 
   const reduxContext = useContext(ReactReduxContext);
@@ -470,7 +470,7 @@ export default function TransactionTable({
       await navigator.clipboard.writeText(hash);
       toast.success('Transaction hash copied');
     } catch {
-      toast.error('Unable to copy transaction hash');
+      toast.error('Could not copy transaction hash');
     }
   };
 
@@ -537,6 +537,42 @@ export default function TransactionTable({
     }
   };
 
+  const getStatusDisplay = (tx: StellarTransaction) => {
+    // Use explicit status field if available, otherwise derive from successful flag
+    const status = tx.status || (tx.successful ? 'success' : 'failed');
+    
+    switch (status) {
+      case 'success':
+        return (
+          <div className="flex items-center space-x-1">
+            <Check className="h-4 w-4 text-green-400" />
+            <span className="text-green-400 font-medium">Success</span>
+          </div>
+        );
+      case 'pending':
+        return (
+          <div className="flex items-center space-x-1">
+            <Loader2 className="h-4 w-4 text-yellow-400 animate-spin" />
+            <span className="text-yellow-400 font-medium">Pending</span>
+          </div>
+        );
+      case 'failed':
+        return (
+          <div className="flex items-center space-x-1">
+            <AlertCircle className="h-4 w-4 text-red-400" />
+            <span className="text-red-400 font-medium">Failed</span>
+          </div>
+        );
+      default:
+        return (
+          <div className="flex items-center space-x-1">
+            <AlertCircle className="h-4 w-4 text-gray-400" />
+            <span className="text-gray-400 font-medium">Unknown</span>
+          </div>
+        );
+    }
+  };
+
   if (error) {
     return (
       <Card className="p-6 bg-red-950/20 border-red-900/50">
@@ -580,8 +616,8 @@ export default function TransactionTable({
         </h2>
 
         {/* Transactions Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className="max-w-full overflow-x-auto overscroll-x-contain">
+          <table className="w-full min-w-[42rem] table-fixed text-sm">
             <thead>
               <tr className="border-b border-gray-800">
                 <th className="text-left py-3 px-4 font-semibold text-gray-300">
@@ -650,6 +686,21 @@ export default function TransactionTable({
                 return (
                   <tr
                     key={tx.id}
+                    ref={selectedTransaction?.id === tx.id ? selectedRowRef : undefined}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`View details for transaction ${formatAddress(tx.hash)}`}
+                    onClick={(event) => {
+                      selectedRowRef.current = event.currentTarget;
+                      setSelectedTransaction(tx);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        selectedRowRef.current = event.currentTarget;
+                        setSelectedTransaction(tx);
+                      }
+                    }}
                     className="border-b border-gray-800/50 hover:bg-gray-900/50 transition-colors"
                   >
                     <td className="py-3 px-4">
@@ -694,11 +745,16 @@ export default function TransactionTable({
                       </span>
                     </td>
 
-                    <td className="py-3 px-4">
+                    <td className="max-w-32 min-w-0 py-3 px-4">
                       <button
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void handleCopyHash(tx.hash);
+                        }}
+                        onKeyDown={(event) => event.stopPropagation()}
+                        aria-label={`Copy full transaction hash ${tx.hash}`}
+                        className="block w-full max-w-full truncate font-mono text-xs text-blue-400 hover:text-blue-300"
                         type="button"
-                        onClick={() => handleCopyHash(tx.hash)}
-                        className="font-mono text-xs text-blue-400 hover:text-blue-300 truncate max-w-xs"
                         title={tx.hash}
                       >
                         {formatAddress(tx.hash)}
@@ -718,6 +774,64 @@ export default function TransactionTable({
                                   ? 'text-purple-300 font-medium'
                                   : 'text-gray-300'
                           }`}
+
+                        />
+                      </div>
+                      <div>
+                        <p className="font-medium text-white">
+                          {getOperationType(tx.operations)}
+                        </p>
+                        <p className="text-xs text-gray-400">
+                          {tx.operation_count}
+                          {tx.operation_count === 1 ? ' op' : ' ops'}
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-3 px-4">
+                    <button
+                      onClick={() => handleCopyHash(tx.hash)}
+                      className="font-mono text-xs text-blue-400 hover:text-blue-300 truncate max-w-xs"
+                      title={tx.hash}
+                    >
+                      {formatAddress(tx.hash)}
+                    </button>
+                  </td>
+                  <td className="py-3 px-4">
+                    <span className="text-gray-300">
+                      {getOperationDetails(tx.operations) || '-'}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4">
+                    <span className="text-gray-300">#{tx.ledger}</span>
+                  </td>
+                  <td className="py-3 px-4">
+                    <span className="text-gray-300">
+                      {new Date(tx.created_at).toLocaleDateString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4">
+                    {getStatusDisplay(tx)}
+                  </td>
+                  <td className="py-3 px-4 text-right">
+                    <a
+                      href={getTransactionExplorerUrl(tx.hash)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center space-x-1 px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 transition-colors text-xs text-blue-400 hover:text-blue-300"
+                    >
+                      <span>View</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </td>
+                </tr>
+              ))}
+
                         >
                           {formattedAmount}
                         </span>
@@ -792,7 +906,8 @@ export default function TransactionTable({
 
                     <td className="py-3 px-4 text-right">
                       <a
-                        href={`https://stellar.expert/explorer/public/tx/${tx.hash}`}
+                        href={getTransactionExplorerUrl(tx.hash)}
+                        onClick={(event) => event.stopPropagation()}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center space-x-1 px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 transition-colors text-xs text-blue-400 hover:text-blue-300"
@@ -804,6 +919,7 @@ export default function TransactionTable({
                   </tr>
                 );
               })}
+
             </tbody>
           </table>
         </div>
@@ -912,6 +1028,13 @@ export default function TransactionTable({
           </div>
         </div>
       </div>
+      {selectedTransaction && (
+        <TransactionDetailsDrawer
+          transaction={selectedTransaction}
+          onClose={() => setSelectedTransaction(null)}
+          returnFocusRef={selectedRowRef}
+        />
+      )}
     </Card>
   );
 }

@@ -1,250 +1,28 @@
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
 import { logger } from "../../utils/logger";
-import { ChatMessage, AgentQueryRequest, Conversation, ChatHistoryStatus } from "@/types";
+import { ChatMessage, Conversation, MessageFeedback } from "@/types";
 import { AgentQueryResponse } from "@/types/agent";
 import apiService from "@/services/api";
-import { canTransition, getDeliveryState, DeliveryState } from "@/store/messageDelivery";
 import { logout } from "./authSlice";
-import { classifyAgentError, isRetryableErrorKind, isStateChangingQuery } from "@/services/agentService";
+import { clearChatDraft } from "@/utils/format";
+import { VOICE_MESSAGE } from "@/constants";
 import {
   CONVERSATION_DELETED,
   cancelConversationRequests,
   isConversationDeleted,
   trackConversationRequest,
+  unmarkConversationDeleted,
 } from "@/store/conversationRequests";
-
-const OFFLINE_STORAGE_TTL = {
-  queueMs: 7 * 24 * 60 * 60 * 1000,
-  chatHistoryMs: 30 * 24 * 60 * 60 * 1000,
-  conversationsMs: 30 * 24 * 60 * 60 * 1000,
-};
-
-interface ChatThunkState {
-  auth: {
-    user: { id?: string } | null;
-  };
-  chat: Pick<ChatState, 'currentConversation' | 'isLoading' | 'isTyping'>;
-}
-
-const getErrorMessage = (error: unknown, fallback: string): string => {
-  if (error instanceof Error) return error.message;
-  if (typeof error !== 'object' || error === null) return fallback;
-
-  const response = (error as { response?: unknown }).response;
-  if (typeof response === 'object' && response !== null) {
-    const data = (response as { data?: unknown }).data;
-    if (typeof data === 'object' && data !== null) {
-      const message = (data as { message?: unknown }).message;
-      if (typeof message === 'string') return message;
-    }
-  }
-
-  return fallback;
-};
-
-const getTimestampMs = (value: unknown): number | null => {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value === 'string') {
-    const numeric = Number(value);
-    if (!Number.isNaN(numeric)) return numeric;
-    const parsed = Date.parse(value);
-    if (!Number.isNaN(parsed)) return parsed;
-  }
-
-  if (value instanceof Date) {
-    const parsed = value.getTime();
-    if (!Number.isNaN(parsed)) return parsed;
-  }
-
-  return null;
-};
-
-const isStorageQuotaError = (error: unknown): boolean => {
-  if (!error) return false;
-
-  if (typeof error === 'object') {
-    const candidate = error as { name?: string; code?: number };
-    if (
-      candidate.name === 'QuotaExceededError' ||
-      candidate.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-      candidate.code === 22 ||
-      candidate.code === 1014
-    ) {
-      return true;
-    }
-  }
-
-  if (error instanceof DOMException) {
-    return (
-      error.name === 'QuotaExceededError' ||
-      error.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-      error.code === 22 ||
-      error.code === 1014
-    );
-  }
-
-  return false;
-};
-
-const getSafeTimestamp = (value: unknown): number | null => {
-  if (!value || typeof value !== 'object') {
-    return getTimestampMs(value);
-  }
-
-  const record = value as Record<string, unknown>;
-  const candidates = [
-    record.timestamp,
-    record.serverTimestamp,
-    record.updatedAt,
-    record.createdAt,
-    record.metadata,
-  ];
-
-  for (const candidate of candidates) {
-    const ts = getTimestampMs(candidate);
-    if (ts !== null) {
-      return ts;
-    }
-
-    if (candidate && typeof candidate === 'object') {
-      const nested = candidate as Record<string, unknown>;
-      const nestedTs = getTimestampMs(nested.clientTimestamp) ?? getTimestampMs(nested.serverTimestamp);
-      if (nestedTs !== null) {
-        return nestedTs;
-      }
-    }
-  }
-
-  return null;
-};
-
-const getPrunedOfflineValue = (key: string, value: unknown): unknown => {
-  if (typeof window === 'undefined') return value;
-
-  const now = Date.now();
-
-  if (key === 'messageQueue') {
-    if (!Array.isArray(value)) return value;
-    return value.filter((item) => {
-      if (!item || typeof item !== 'object') return false;
-      const ts = getSafeTimestamp(item);
-      if (ts === null) return true;
-      return ts >= now - OFFLINE_STORAGE_TTL.queueMs;
-    });
-  }
-
-  if (key === 'chat_history') {
-    if (!value || typeof value !== 'object') return value;
-
-    const prunedHistory: Record<string, unknown> = {};
-    for (const [conversationId, messages] of Object.entries(value as Record<string, unknown>)) {
-      if (!Array.isArray(messages)) {
-        prunedHistory[conversationId] = messages;
-        continue;
-      }
-
-      const filteredMessages = messages.filter((message) => {
-        const ts = getSafeTimestamp(message);
-        if (ts === null) return true;
-        return ts >= now - OFFLINE_STORAGE_TTL.chatHistoryMs;
-      });
-
-      if (filteredMessages.length > 0) {
-        prunedHistory[conversationId] = filteredMessages;
-      }
-    }
-
-    return prunedHistory;
-  }
-
-  if (key === 'conversations') {
-    if (!Array.isArray(value)) return value;
-    return value.filter((conversation) => {
-      if (!conversation || typeof conversation !== 'object') return false;
-      const updatedAt = getSafeTimestamp(conversation);
-      if (updatedAt === null) return true;
-      return updatedAt >= now - OFFLINE_STORAGE_TTL.conversationsMs;
-    });
-  }
-
-  return value;
-};
-
-const pruneExpiredOfflineData = () => {
-  if (typeof window === 'undefined') return;
-
-  const saveValue = (key: string, value: unknown) => {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // Ignore cascade failures; keep the first failure as the user-facing signal.
-    }
-  };
-
-  try {
-    const rawQueue = localStorage.getItem('messageQueue');
-    if (rawQueue) {
-      const parsedQueue = JSON.parse(rawQueue);
-      saveValue('messageQueue', getPrunedOfflineValue('messageQueue', parsedQueue));
-    }
-  } catch {
-    // Ignore malformed queue data and continue with the rest of the cleanup.
-  }
-
-  try {
-    const rawHistory = localStorage.getItem('chat_history');
-    if (rawHistory) {
-      const parsedHistory = JSON.parse(rawHistory);
-      saveValue('chat_history', getPrunedOfflineValue('chat_history', parsedHistory));
-    }
-  } catch {
-    // Ignore malformed chat history and continue.
-  }
-
-  try {
-    const rawConversations = localStorage.getItem('conversations');
-    if (rawConversations) {
-      const parsedConversations = JSON.parse(rawConversations);
-      saveValue('conversations', getPrunedOfflineValue('conversations', parsedConversations));
-    }
-  } catch {
-    // Ignore malformed conversations data and continue.
-  }
-};
-
-export const persistOfflineStorage = <T>(key: string, value: T, context: string): string | null => {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-    return null;
-  } catch (error) {
-    if (!isStorageQuotaError(error)) {
-      return `Offline ${context} is unavailable because storage could not be saved.`;
-    }
-
-    pruneExpiredOfflineData();
-
-    const sanitizedValue = getPrunedOfflineValue(key, value);
-
-    try {
-      localStorage.setItem(key, JSON.stringify(sanitizedValue));
-      return null;
-    } catch (retryError) {
-      if (isStorageQuotaError(retryError)) {
-        return `Offline ${context} is unavailable because browser storage is full. Old expired offline data was cleared to make space.`;
-      }
-      return `Offline ${context} is unavailable because the browser refused to save it.`;
-    }
-  }
-};
-
-export const isStorageQuotaFailure = (error: unknown): boolean => isStorageQuotaError(error);
+import { stashDeletedConversation, takeRecentlyDeleted } from "@/utils/recentlyDeleted";
+import { normalizeSourceReferences } from "@/utils/sourceReferences";
+import { getResponseStyle, toResponseStyleRequest } from "@/utils/responseStyle";
+import { CONTINUE_PROMPT, appendContinuation, isTruncatedResult } from "@/utils/responseContinuation";
+import {
+  addResponseVersion,
+  selectResponseVersion,
+  syncActiveVersion,
+} from "@/utils/responseVersions";
+import { mergeToolActivity, type ToolActivityItem } from "@/utils/toolActivity";
 
 // ─── Voice message payload ────────────────────────────────────────────────────
 export interface SendVoiceMessagePayload {
@@ -271,6 +49,10 @@ interface ChatState {
   tags: { [userId: string]: string[] };
   selectedTags: string[];
   isOnline: boolean;
+  /** Whether `messages` came from the local cache or a live server response (#289). */
+  dataSource: "live" | "cached";
+  /** When live data was last received from the server (ISO 8601), or null (#289). */
+  lastSyncedAt: string | null;
   messageQueue: Array<{ id: string; query: string; timestamp: string }>;
   pendingMessages: Set<string>;
   optimisticUpdates: Map<string, ChatMessage>;
@@ -279,6 +61,10 @@ interface ChatState {
   historyError: string | null;
   /** Partial agent reply while a streamed response is in flight (#261); cleared when it settles. */
   streamingResponse: { requestId: string; text: string } | null;
+  /** Sanitized tool categories reported for the in-flight request (#679); cleared when it settles. */
+  toolActivity: { requestId: string; items: ToolActivityItem[] } | null;
+  /** Id of the agent message currently being continued (#677), or null. */
+  continuingMessageId: string | null;
   /** Cursor for the next older history page (#264); null when unknown or exhausted. */
   historyCursor: string | null;
   historyHasMore: boolean;
@@ -302,12 +88,16 @@ const initialState: ChatState = {
   tags: {},
   selectedTags: [],
   isOnline: typeof window !== "undefined" && navigator.onLine,
+  dataSource: "cached",
+  lastSyncedAt: readLastSyncedAt(),
   messageQueue: [],
   pendingMessages: new Set(),
   optimisticUpdates: new Map(),
   historyStatus: "idle",
   historyError: null,
   streamingResponse: null,
+  toolActivity: null,
+  continuingMessageId: null,
   historyCursor: null,
   historyHasMore: false,
   isLoadingOlderHistory: false,
@@ -315,6 +105,19 @@ const initialState: ChatState = {
 };
 
 const DEFAULT_CONVERSATION_TITLE = "New Chat";
+
+/** Save the open conversation's messages after an in-place change (#677, #678). */
+const persistCurrentHistory = (state: ChatState) => {
+  if (!state.currentConversation) return;
+  state.chatHistory[state.currentConversation.id] = [...state.messages];
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem("chat_history", JSON.stringify(state.chatHistory));
+    } catch {
+      // Storage full or unavailable: the in-memory state is still correct
+    }
+  }
+};
 
 export const generateConversationTitle = (content: unknown): string => {
   if (typeof content !== "string") return DEFAULT_CONVERSATION_TITLE;
@@ -439,6 +242,36 @@ export const sortMessagesChronologically = (messages: ChatMessage[]): ChatMessag
   });
 };
 
+/** Queued offline messages older than this are dropped instead of replayed (#290). */
+export const OFFLINE_QUEUE_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function isQueuedMessageExpired(msg: { timestamp?: string }, now: number = Date.now()): boolean {
+  const queuedAt = Date.parse(msg?.timestamp ?? '');
+  return Number.isNaN(queuedAt) || now - queuedAt > OFFLINE_QUEUE_TTL_MS;
+}
+
+/** Storage key for the last live sync time (#289). */
+export const LAST_SYNCED_AT_KEY = "chat_last_synced_at";
+
+function readLastSyncedAt(): string | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage.getItem("chat_last_synced_at") : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Record that the visible conversation reflects a live server response (#289). */
+function markLive(state: ChatState): void {
+  state.dataSource = "live";
+  state.lastSyncedAt = new Date().toISOString();
+  try {
+    if (typeof window !== "undefined") window.localStorage.setItem("chat_last_synced_at", state.lastSyncedAt);
+  } catch {
+    // Storage denied: keep the in-memory time only
+  }
+}
+
 /**
  * Merge server messages into the local list by message id; the server copy wins (#265).
  */
@@ -464,13 +297,17 @@ export const fetchChatHistory = createAsyncThunk(
   async (_: void, { rejectWithValue }) => {
     try {
       return await apiService.getChatHistory({ limit: HISTORY_PAGE_SIZE });
-    } catch (error: any) {
-      const status = error?.response?.status;
+    } catch (error) {
+      const apiError = error as {
+        response?: { status?: number; data?: { message?: string } };
+        message?: string;
+      };
+      const status = apiError?.response?.status;
       if (status === 404 || status === 501) {
         return { messages: [] as ChatMessage[], nextCursor: null, hasMore: false };
       }
       return rejectWithValue(
-        error?.response?.data?.message || error?.message || "Failed to load chat history",
+        apiError?.response?.data?.message || apiError?.message || "Failed to load chat history",
       );
     }
   },
@@ -487,9 +324,13 @@ export const loadOlderHistory = createAsyncThunk(
     try {
       const page = await apiService.getChatHistory({ before: cursor, limit: HISTORY_PAGE_SIZE });
       return { page, cursor };
-    } catch (error: any) {
+    } catch (error) {
+      const apiError = error as {
+        response?: { data?: { message?: string } };
+        message?: string;
+      };
       return rejectWithValue(
-        error?.response?.data?.message || error?.message || "Failed to load older messages",
+        apiError?.response?.data?.message || apiError?.message || "Failed to load older messages",
       );
     }
   },
@@ -507,10 +348,39 @@ export const loadOlderHistory = createAsyncThunk(
  */
 export const deleteConversation = createAsyncThunk(
   "chat/deleteConversation",
-  async (conversationId: string, { dispatch }) => {
+  async (conversationId: string, { dispatch, getState }) => {
     const cancelled = cancelConversationRequests(conversationId);
+    // Keep a time-bounded snapshot so the conversation can be restored (#673)
+    const chat = (getState() as { chat: ChatState }).chat;
+    const conversation = chat.conversations.find((conv) => conv.id === conversationId)
+      ?? (chat.currentConversation?.id === conversationId ? chat.currentConversation : null);
+    if (conversation) {
+      // The open conversation's live messages are the freshest copy
+      const messages = chat.currentConversation?.id === conversationId
+        ? chat.messages
+        : chat.chatHistory[conversationId] ?? conversation.messages ?? [];
+      stashDeletedConversation(conversation, messages);
+    }
     dispatch(chatSlice.actions.deleteConversationLocally(conversationId));
-    return { conversationId, cancelled };
+    return { conversationId, cancelled, recoverable: Boolean(conversation) };
+  },
+);
+
+/**
+ * Restore a conversation removed within the retention window (#673). Requests that were in
+ * flight when it was deleted stay cancelled; new messages in it are accepted again.
+ */
+export const restoreConversation = createAsyncThunk(
+  "chat/restoreConversation",
+  async (conversationId: string, { dispatch, rejectWithValue }) => {
+    const entry = takeRecentlyDeleted(conversationId);
+    if (!entry) return rejectWithValue("This conversation can no longer be restored.");
+    unmarkConversationDeleted(conversationId);
+    dispatch(chatSlice.actions.restoreConversationLocally({
+      conversation: entry.conversation,
+      messages: entry.messages,
+    }));
+    return entry.conversation;
   },
 );
 
@@ -570,6 +440,8 @@ export type SendMessageArg =
       clientTimestamp?: number;
       /** Reuse the original request id when retrying, so the backend can deduplicate (#262). */
       clientRequestId?: string;
+      /** The user confirmed this state-changing request in the review dialog (#680). */
+      actionConfirmed?: boolean;
     };
 
 const clientRequestIdFor = (arg: SendMessageArg, requestId: string): string =>
@@ -587,6 +459,15 @@ const retryMetadata = (query: string, tempId: string, requestId: string, errorKi
   retryTempId: tempId,
   stateChanging: isStateChangingQuery(query),
 });
+
+/** Another agent request is in flight. */
+const isChatBusy = (state: unknown): boolean => {
+  const chat = (state as { chat: ChatState }).chat;
+  return chat.isLoading || chat.isTyping;
+};
+
+const getErrorMessage = (error: unknown, fallback: string): string =>
+  error instanceof Error && error.message ? error.message : fallback;
 
 function isAbortError(error: unknown): boolean {
   const err = error as { code?: string; name?: string; message?: string };
@@ -639,7 +520,6 @@ export const sendMessage = createAsyncThunk(
         };
       }
 
-      const response = await apiService.queryAgent({ userId, query });
       // The client request id is the idempotency key: a retry reuses it so the backend can
       // recognise a repeat (#262).
       const clientRequestId = clientRequestIdFor(arg, requestId);
@@ -652,11 +532,21 @@ export const sendMessage = createAsyncThunk(
       let response: AgentQueryResponse;
       try {
         response = await apiService.queryAgent(
-          { userId, query, clientRequestId },
+          {
+            userId,
+            query,
+            clientRequestId,
+            // Per-conversation response style; omitted when it is the default (#676)
+            responseStyle: toResponseStyleRequest(getResponseStyle(conversation.id)),
+            // Only set after the user reviewed a state-changing request (#680)
+            ...(typeof arg === 'object' && arg.actionConfirmed ? { actionConfirmed: true } : {}),
+          },
           {
             signal: tracked.signal,
             // Partial text is streamed into `streamingResponse` when the backend supports it (#261)
             onDelta: (text) => dispatch(streamingDelta({ requestId, text })),
+            // Supported tool categories only; names and payloads are dropped upstream (#679)
+            onToolActivity: (activity) => dispatch(toolActivityUpdate({ requestId, activity })),
           },
         );
       } catch (error) {
@@ -696,15 +586,21 @@ export const sendMessage = createAsyncThunk(
       }
 
       // Extract server timestamp from response if available
-      const rawServerTimestamp = (response.result as any).serverTimestamp
-        || (response.result as any).timestamp
-        || (response as any).serverTimestamp
-        || (response as any).timestamp
+      const resultMeta = response.result as
+        | { serverTimestamp?: unknown; timestamp?: unknown }
+        | undefined;
+      const responseMeta = response as { serverTimestamp?: unknown; timestamp?: unknown };
+      const rawServerTimestamp = resultMeta?.serverTimestamp
+        || resultMeta?.timestamp
+        || responseMeta.serverTimestamp
+        || responseMeta.timestamp
         || Date.now();
 
       const serverTimestamp = typeof rawServerTimestamp === 'string' && isNaN(Number(rawServerTimestamp))
         ? new Date(rawServerTimestamp).getTime()
         : Number(rawServerTimestamp);
+      const serverTimestampMs = Number.isFinite(serverTimestamp) ? serverTimestamp : Date.now();
+      const messageTimestamp = new Date(serverTimestampMs).toISOString();
 
       // Create user message representation with updated serverTimestamp and success status.
       // Adopt the server id when the backend returns one (#266).
@@ -745,6 +641,10 @@ export const sendMessage = createAsyncThunk(
                 stateChanging: response.result.stateChanging,
               }),
           executionTrace: response.result.executionTrace,
+          // Backend citations, validated before they are stored or rendered (#674)
+          sources: normalizeSourceReferences(response.result.sources ?? response.result.citations),
+          // Only when the backend says the reply hit an output limit (#677)
+          ...(isTruncatedResult(response.result) ? { truncated: true } : {}),
           serverTimestamp: serverTimestamp,
           // Store raw structured data in metadata if it was JSON
           rawData: typeof content !== "string" ? content : undefined,
@@ -763,11 +663,11 @@ export const sendMessage = createAsyncThunk(
 
 export const regenerateLastResponse = createAsyncThunk(
   "chat/regenerateLastResponse",
-  async (_, { getState, rejectWithValue, signal }) => {
-    const state = getState() as { chat: ChatState };
-    if (state.chat.isTyping || state.chat.isLoading) {
-      return rejectWithValue("busy");
-    }
+  async (
+    arg: { actionConfirmed?: boolean } | void,
+    { getState, rejectWithValue, signal },
+  ) => {
+    const state = getState() as { chat: ChatState; auth: { user?: { id?: string } | null } };
     if (state.chat.currentConversation && state.chat.currentConversation.isActive === false) {
       return rejectWithValue("inactive");
     }
@@ -789,7 +689,13 @@ export const regenerateLastResponse = createAsyncThunk(
     }
     try {
       const response = await apiService.queryAgent(
-        { userId, query: String(precedingUser.content) },
+        {
+          userId,
+          query: String(precedingUser.content),
+          responseStyle: toResponseStyleRequest(getResponseStyle(state.chat.currentConversation?.id)),
+          // Regenerating re-runs the prompt, so a state-changing prompt needs confirming again (#680)
+          ...(arg && arg.actionConfirmed ? { actionConfirmed: true } : {}),
+        },
         { signal },
       );
       return {
@@ -806,6 +712,54 @@ export const regenerateLastResponse = createAsyncThunk(
       );
     }
   },
+  // Checked before `pending` is dispatched: inside the payload creator the request's own
+  // pending action has already set `isLoading`, so the check would always fail.
+  { condition: (_arg, { getState }) => !isChatBusy(getState()) },
+);
+
+/**
+ * Continue a reply the backend reported as truncated (#677). Sends a short continuation
+ * instruction that references the truncated reply's request id; the original prompt is not
+ * resent and no user message is added. The continuation is appended to the same reply.
+ */
+export const continueResponse = createAsyncThunk(
+  "chat/continueResponse",
+  async (messageId: string, { getState, rejectWithValue, signal, requestId }) => {
+    const state = getState() as { chat: ChatState; auth: { user?: { id?: string } | null } };
+    const message = state.chat.messages.find((m) => m.id === messageId);
+    if (!message || message.type !== "agent" || !message.metadata?.truncated) {
+      return rejectWithValue("not continuable");
+    }
+    const previousRequestId = message.metadata.requestId;
+    if (!previousRequestId) {
+      return rejectWithValue("not continuable");
+    }
+    const userId = state.auth.user?.id;
+    if (!userId) {
+      return rejectWithValue("User not authenticated");
+    }
+    try {
+      const response = await apiService.queryAgent(
+        {
+          userId,
+          query: CONTINUE_PROMPT,
+          clientRequestId: `agent_continue_${requestId}`,
+          continuation: { requestId: previousRequestId },
+        },
+        { signal },
+      );
+      if (response.result.success === false || typeof response.result.data !== "string") {
+        return rejectWithValue(response.result.error || "Could not continue the response");
+      }
+      return { messageId, response };
+    } catch (error: unknown) {
+      if (signal.aborted || isAbortError(error)) {
+        return rejectWithValue(ABORT_ERROR);
+      }
+      return rejectWithValue(getErrorMessage(error, "Could not continue the response"));
+    }
+  },
+  { condition: (_arg, { getState }) => !isChatBusy(getState()) },
 );
 
 // ─── sendVoiceMessage thunk ───────────────────────────────────────────────────
@@ -975,7 +929,23 @@ const chatSlice = createSlice({
           ...action.payload.updates,
         };
         state.messages = sortMessagesChronologically(state.messages);
+        persistCurrentHistory(state);
       }
+    },
+    setMessageFeedback: (
+      state,
+      action: PayloadAction<{ messageId: string; feedback: MessageFeedback | null }>,
+    ) => {
+      const message = state.messages.find((item) => item.id === action.payload.messageId);
+      if (!message) return;
+
+      const metadata = { ...message.metadata };
+      if (action.payload.feedback) {
+        metadata.feedback = action.payload.feedback;
+      } else {
+        delete metadata.feedback;
+      }
+      message.metadata = metadata;
     },
     removeMessage: (state, action: PayloadAction<string>) => {
       state.messages = state.messages.filter(
@@ -1015,6 +985,8 @@ const chatSlice = createSlice({
     },
     loadChatHistory: (state, action: PayloadAction<string>) => {
       const conversationId = action.payload;
+      // Loaded from local storage, not the server (#289)
+      state.dataSource = "cached";
       const conversation = state.conversations.find((item) => item.id === conversationId);
       state.currentConversation = conversation ?? state.currentConversation;
       const loadedMessages = state.chatHistory[conversationId] ?? conversation?.messages ?? [];
@@ -1202,6 +1174,35 @@ const chatSlice = createSlice({
         }
       }
     },
+    restoreConversationLocally: (
+      state,
+      action: PayloadAction<{ conversation: Conversation; messages: ChatMessage[] }>,
+    ) => {
+      const { conversation, messages } = action.payload;
+      state.conversations = [
+        conversation,
+        ...state.conversations.filter((conv) => conv.id !== conversation.id),
+      ];
+      state.chatHistory[conversation.id] = messages;
+      if (typeof window !== "undefined") {
+        try {
+          const rawConvs = JSON.parse(localStorage.getItem("conversations") || "[]");
+          const stored: Conversation[] = Array.isArray(rawConvs) ? rawConvs : [];
+          localStorage.setItem(
+            "conversations",
+            JSON.stringify([conversation, ...stored.filter((conv) => conv.id !== conversation.id)]),
+          );
+          const rawHistory = JSON.parse(localStorage.getItem("chat_history") || "{}");
+          const history = typeof rawHistory === "object" && rawHistory !== null && !Array.isArray(rawHistory)
+            ? rawHistory
+            : {};
+          history[conversation.id] = messages;
+          localStorage.setItem("chat_history", JSON.stringify(history));
+        } catch {
+          logger.warn("[restoreConversationLocally] Could not persist the restored conversation.");
+        }
+      }
+    },
     addTag: (
       state,
       action: PayloadAction<{ conversationId: string; tag: string }>,
@@ -1305,11 +1306,15 @@ const chatSlice = createSlice({
     },
     setOnlineStatus: (state, action: PayloadAction<boolean>) => {
       state.isOnline = action.payload;
+      // Offline: whatever is on screen is cached until a live response arrives again (#289)
+      if (!action.payload) state.dataSource = "cached";
     },
     queueMessage: (
       state,
       action: PayloadAction<{ id: string; query: string }>,
     ) => {
+      // The same queued message delivered twice (e.g. a repeated event) is kept once (#290)
+      if (state.messageQueue.some((msg) => msg.id === action.payload.id)) return;
       state.messageQueue.push({
         id: action.payload.id,
         query: action.payload.query,
@@ -1360,7 +1365,12 @@ const chatSlice = createSlice({
           try {
             const parsed = JSON.parse(savedQueue);
             if (Array.isArray(parsed)) {
-              state.messageQueue = parsed;
+              // Drop entries older than OFFLINE_QUEUE_TTL_MS so stale prompts are never replayed (#290)
+              const fresh = parsed.filter((msg) => !isQueuedMessageExpired(msg));
+              state.messageQueue = fresh;
+              if (fresh.length !== parsed.length) {
+                persistOfflineStorage("messageQueue", fresh, "queued message");
+              }
             } else {
               // Unexpected schema (e.g. object from a schema change) — clear only this key.
               logger.warn('[loadMessageQueue] Unexpected schema in localStorage key "messageQueue"; clearing key and recovering to empty queue.');
@@ -1401,9 +1411,26 @@ const chatSlice = createSlice({
         state.streamingResponse.text = action.payload.text;
       }
     },
+    /** Record a sanitized tool category for the in-flight request (#679); late events are ignored. */
+    toolActivityUpdate: (
+      state,
+      action: PayloadAction<{ requestId: string; activity: ToolActivityItem }>,
+    ) => {
+      if (state.toolActivity?.requestId === action.payload.requestId) {
+        state.toolActivity.items = mergeToolActivity(state.toolActivity.items, action.payload.activity);
+      }
+    },
+    /** Show another stored answer for the same prompt (#678). */
+    setActiveResponseVersion: (state, action: PayloadAction<{ messageId: string; index: number }>) => {
+      const index = state.messages.findIndex((m) => m.id === action.payload.messageId);
+      if (index === -1) return;
+      state.messages[index] = selectResponseVersion(state.messages[index], action.payload.index);
+      persistCurrentHistory(state);
+    },
     /** Merge server-delivered messages (live or resynced) with dedupe against local/optimistic copies (#277). */
     mergeSyncedMessages: (state, action: PayloadAction<ChatMessage[]>) => {
       state.messages = mergeIncomingMessages(state.messages, action.payload);
+      markLive(state);
       for (const message of action.payload) {
         const optimisticId = message.metadata?.optimisticId ?? message.metadata?.tempId;
         if (optimisticId) {
@@ -1441,6 +1468,8 @@ const chatSlice = createSlice({
         state.historyError = null;
       })
       .addCase(fetchChatHistory.fulfilled, (state, action) => {
+        // Reconciled with the server; messages are merged by id, so no duplicates (#289)
+        markLive(state);
         state.historyStatus = "succeeded";
         state.messages = mergeMessagesById(state.messages, action.payload.messages);
         state.historyCursor = action.payload.nextCursor;
@@ -1500,6 +1529,7 @@ const chatSlice = createSlice({
         state.isTyping = true;
         state.error = null;
         state.streamingResponse = { requestId: action.meta.requestId, text: "" };
+        state.toolActivity = { requestId: action.meta.requestId, items: [] };
 
         const query = typeof action.meta.arg === 'string' ? action.meta.arg : action.meta.arg.query;
         const tempId = typeof action.meta.arg === 'object' && action.meta.arg.tempId
@@ -1543,15 +1573,20 @@ const chatSlice = createSlice({
         state.pendingMessages.add(tempId);
       })
       .addCase(sendMessage.fulfilled, (state, action) => {
+        markLive(state);
         state.isLoading = false;
         state.isTyping = false;
         state.currentConversation = action.payload.conversation;
         if (action.payload.conversation?.id) {
           clearChatDraft(action.payload.conversation.id);
+        }
         // The final agent message replaces the streamed preview in the same update, so the
         // reply is never shown twice (#261)
         if (state.streamingResponse?.requestId === action.meta.requestId) {
           state.streamingResponse = null;
+        }
+        if (state.toolActivity?.requestId === action.meta.requestId) {
+          state.toolActivity = null;
         }
 
         // Debug logging to see what the server is returning
@@ -1654,6 +1689,9 @@ const chatSlice = createSlice({
         if (state.streamingResponse?.requestId === action.meta.requestId) {
           state.streamingResponse = null;
         }
+        if (state.toolActivity?.requestId === action.meta.requestId) {
+          state.toolActivity = null;
+        }
 
         // The conversation was deleted mid-request: nothing to show or mark as failed (#269)
         if (action.payload === CONVERSATION_DELETED) {
@@ -1750,17 +1788,20 @@ const chatSlice = createSlice({
         state.isTyping = false;
         const index = state.messages.findIndex((message) => message.id === action.payload.agentId);
         if (index !== -1) {
-          state.messages[index] = {
-            ...state.messages[index],
+          const result = action.payload.response.result;
+          // The regenerated answer becomes a new version; earlier answers stay switchable (#678)
+          state.messages[index] = addResponseVersion(state.messages[index], {
             content: action.payload.content,
-            metadata: {
-              ...state.messages[index].metadata,
-              status: "success",
-              success: action.payload.response.result.success,
-              error: action.payload.response.result.error,
-              executionTrace: action.payload.response.result.executionTrace,
-            },
-          };
+            createdAt: new Date().toISOString(),
+            success: result.success,
+            error: result.error,
+            executionTrace: result.executionTrace,
+            // Each version keeps its own citations (#674)
+            sources: normalizeSourceReferences(result.sources ?? result.citations),
+            truncated: isTruncatedResult(result) || undefined,
+            requestId: result.requestId ?? state.messages[index].metadata?.requestId,
+          });
+          persistCurrentHistory(state);
         }
       })
       .addCase(regenerateLastResponse.rejected, (state, action) => {
@@ -1771,6 +1812,45 @@ const chatSlice = createSlice({
           return;
         }
         state.error = action.payload as string;
+      })
+
+      .addCase(continueResponse.pending, (state, action) => {
+        state.isLoading = true;
+        state.isTyping = true;
+        state.error = null;
+        state.continuingMessageId = action.meta.arg;
+      })
+      .addCase(continueResponse.fulfilled, (state, action) => {
+        state.isLoading = false;
+        state.isTyping = false;
+        state.continuingMessageId = null;
+        const index = state.messages.findIndex((m) => m.id === action.payload.messageId);
+        if (index === -1) return;
+        const message = state.messages[index];
+        const result = action.payload.response.result;
+        const nextSources = normalizeSourceReferences(result.sources ?? result.citations);
+        state.messages[index] = syncActiveVersion({
+          ...message,
+          content: appendContinuation(String(message.content ?? ""), String(result.data)),
+          metadata: {
+            ...message.metadata,
+            // Still truncated: the user can continue again from the new request
+            truncated: isTruncatedResult(result) || undefined,
+            requestId: result.requestId ?? message.metadata?.requestId,
+            sources: nextSources.length ? [...(message.metadata?.sources ?? []), ...nextSources] : message.metadata?.sources,
+          },
+        });
+        persistCurrentHistory(state);
+      })
+      .addCase(continueResponse.rejected, (state, action) => {
+        state.isLoading = false;
+        state.isTyping = false;
+        state.continuingMessageId = null;
+        if (action.payload === ABORT_ERROR || action.payload === "busy" || action.payload === "not continuable") {
+          return;
+        }
+        // The partial reply stays as it was; the user can try continuing again
+        state.error = (action.payload as string) ?? "Could not continue the response";
       })
 
       // ── sendVoiceMessage ───────────────────────────────────────────────────
@@ -1815,6 +1895,7 @@ export const {
   setCurrentConversation,
   setTyping,
   updateMessage,
+  setMessageFeedback,
   removeMessage,
   updateAgentStatus,
   setAgentConnected,
@@ -1826,6 +1907,7 @@ export const {
   saveConversationLocally,
   loadConversationsLocally,
   deleteConversationLocally,
+  restoreConversationLocally,
   addTag,
   removeTag,
   setSelectedTags,
@@ -1842,6 +1924,8 @@ export const {
   resolveOptimisticUpdate,
   setMessageDelivery,
   streamingDelta,
+  toolActivityUpdate,
+  setActiveResponseVersion,
   mergeSyncedMessages,
 } = chatSlice.actions;
 export default chatSlice.reducer;

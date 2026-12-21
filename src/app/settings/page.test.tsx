@@ -22,6 +22,10 @@ import toast from "react-hot-toast";
 
 const mockAuth = vi.hoisted(() => ({ authProvider: "email" }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
+}));
+
 vi.mock("@/store", () => ({
   useAppDispatch: () => vi.fn(),
   useAppSelector: (
@@ -54,6 +58,8 @@ vi.mock("@/store/slices/authSlice", () => ({
 
 vi.mock("@/store/slices/uiSlice", () => ({
   setLanguage: vi.fn(),
+  setTheme: vi.fn(),
+  setTranslationLanguage: vi.fn(),
 }));
 
 vi.mock("@/components/layout/ChatLayout", () => ({
@@ -88,6 +94,30 @@ describe("SettingsPage password re-authentication", () => {
     cleanup();
     authService.clearRecentAuthentication();
     vi.restoreAllMocks();
+  });
+
+  it("uses current-password and new-password autocomplete tokens", async () => {
+    vi.spyOn(apiService, "reauthenticate").mockResolvedValue();
+    render(<SettingsPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Change Password" }));
+    const currentPassword = screen.getByPlaceholderText(
+      "Enter your current password",
+    ) as HTMLInputElement;
+    expect(currentPassword).toHaveAttribute("autocomplete", "current-password");
+
+    fireEvent.change(currentPassword, { target: { value: "current-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify identity" }));
+    await screen.findByRole("button", { name: "Save password" });
+
+    expect(screen.getByPlaceholderText("Enter a new password")).toHaveAttribute(
+      "autocomplete",
+      "new-password",
+    );
+    expect(screen.getByPlaceholderText("Confirm your new password")).toHaveAttribute(
+      "autocomplete",
+      "new-password",
+    );
   });
 
   it("clears the re-authentication grant when the user cancels", async () => {

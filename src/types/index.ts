@@ -12,7 +12,12 @@ export interface User {
   isFunded: boolean;
   tokenType: "XLM";
   authProvider: "email" | "google";
+  /** Authentication methods linked to the account, when supplied by the API. */
+  linkedAuthMethods?: Array<"password" | "google">;
   isEmailVerified: boolean;
+  role?: string;
+  roles?: string[];
+  permissions?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -78,7 +83,7 @@ export interface LoginRequest {
 }
 
 export interface RegisterResponse {
-  success: boolean;
+  success: true;
   message: string;
   data: {
     user: User;
@@ -103,7 +108,7 @@ export interface RegisterResponse {
 }
 
 export interface LoginResponse {
-  success: boolean;
+  success: true;
   message: string;
   data: {
     user: User;
@@ -157,6 +162,10 @@ export interface Contact {
   defaultMemo?: string;
   /** Memo type that accompanies defaultMemo. Ignored when defaultMemo is absent. */
   defaultMemoType?: ContactMemoType;
+  /** Optional alternate names used when searching for a saved contact. */
+  aliases?: string[];
+  /** Optional list of user-defined labels or tags attached to this contact (#639). */
+  labels?: string[];
 }
 
 export interface CreateContactRequest {
@@ -166,6 +175,8 @@ export interface CreateContactRequest {
   defaultMemo?: string;
   defaultMemoType?: ContactMemoType;
   note?: string;
+  aliases?: string[];
+  labels?: string[];
 }
 
 export interface UpdateContactRequest {
@@ -174,6 +185,9 @@ export interface UpdateContactRequest {
   tokenType?: TokenType;
   defaultMemo?: string;
   defaultMemoType?: ContactMemoType;
+  note?: string;
+  aliases?: string[];
+  labels?: string[];
 }
 
 /**
@@ -200,7 +214,7 @@ export interface ContactExportEnvelope {
 
 // Balance and Wallet Types
 export interface BalanceResponse {
-  success: boolean;
+  success: true;
   data: {
     hasBalance: boolean;
     balance: string;
@@ -288,6 +302,17 @@ export interface StellarOperation {
   to?: string;
   source_account: string;
   direction?: TransactionDirection;
+  starting_balance?: string;
+  limit?: string;
+  buying_asset_code?: string;
+  selling_asset_code?: string;
+  offer_id?: string;
+  account?: string;
+  trustor?: string;
+  authorize?: boolean;
+  bump?: string;
+  function_type?: string;
+  parameters?: Record<string, unknown>;
 }
 
 export interface StellarTransaction {
@@ -299,6 +324,7 @@ export interface StellarTransaction {
   fee_charged: string;
   operation_count: number;
   successful: boolean;
+  status?: 'success' | 'pending' | 'failed';
   operations: StellarOperation[];
   /**
    * Memo value attached to the transaction, as returned by Horizon.
@@ -311,6 +337,7 @@ export interface StellarTransaction {
    */
   memo_type?: "text" | "id" | "hash" | "return";
   direction?: TransactionDirection;
+  memo?: string;
 }
 
 /**
@@ -356,19 +383,8 @@ export interface TransactionSearchState {
 }
 
 // Agent Query Types
-export interface AgentQueryRequest {
-  userId: string;
-  query: string;
-}
-
-export interface AgentQueryResponse {
-  result: {
-    success: boolean;
-    data: string;
-    error?: string;
-    executionTrace?: ExecutionTrace;
-  };
-}
+// One definition of the agent query contract, shared with `@/types/agent` (#677, #680)
+export type { AgentQueryRequest, AgentQueryResponse } from "./agent";
 
 // Execution Trace Types
 export interface ExecutionTrace {
@@ -393,9 +409,30 @@ export interface ExecutionStep {
 
 /** Discriminates between plain text and voice messages. */
 export type MessageType = "text" | "voice";
+export type FeedbackRating = "up" | "down";
+
+export interface MessageFeedback {
+  rating: FeedbackRating;
+  comment?: string;
+  submittedAt: string;
+}
 
 /** Identifies who sent a chat message. */
 export type ChatMessageRole = "user" | "agent" | "system";
+
+/**
+ * A citation attached to an agent answer (#674). `url` is only set when it passed the safe link
+ * policy; otherwise the source is shown as unavailable instead of as a link.
+ */
+export interface SourceReference {
+  id: string;
+  title: string;
+  url: string | null;
+  snippet?: string;
+  status: "available" | "unavailable";
+  /** Why an unavailable source cannot be opened, when known. */
+  unavailableReason?: string;
+}
 
 export interface ChatMessage {
   id: string;
@@ -403,6 +440,8 @@ export interface ChatMessage {
   messageType?: MessageType;
   content: string;
   timestamp: string;
+  /** Timestamp of the latest local edit; `timestamp` remains the original sent time. */
+  editedAt?: string;
   serverTimestamp?: number | string;
   parentId?: string;
   threadId?: string;
@@ -426,6 +465,7 @@ export interface ChatMessage {
     asset?: string;
     requiresConfirmation?: boolean;
     executionTrace?: ExecutionTrace;
+    feedback?: MessageFeedback;
     rawData?: Record<string, unknown>;
     serverTimestamp?: number | string;
     clientTimestamp?: number | string;
@@ -439,6 +479,8 @@ export interface ChatMessage {
     errorKind?: "timeout" | "network" | "server" | "invalid_query" | "unauthenticated" | "unknown";
     /** Client request id / idempotency key of the query this reply belongs to (#274, #262). */
     requestId?: string;
+    /** Backend-provided citations for this reply, already validated (#674). */
+    sources?: SourceReference[];
     /** Whether a retry action is offered for this failed reply (#262). */
     retryable?: boolean;
     /** Original prompt, preserved so a retry resends exactly what the user typed (#262). */
@@ -449,6 +491,12 @@ export interface ChatMessage {
     stateChanging?: boolean;
     /** Outcome of the latest status check after a timeout (#274). */
     actionStatus?: "pending" | "completed" | "failed" | "unknown";
+    /** The backend reported this reply as cut off by an output limit (#677). */
+    truncated?: boolean;
+    /** Earlier and later answers to the same prompt, oldest first (#678). */
+    versions?: import("@/utils/responseVersions").ResponseVersion[];
+    /** Index into `versions` of the answer currently shown (#678). */
+    activeVersion?: number;
   };
 }
 
@@ -491,6 +539,44 @@ export interface Conversation {
   tags?: string[];
   pinned?: boolean;
   pinnedAt?: string;
+  /** People and agents in the conversation, when the backend provides them (#671). */
+  participants?: ConversationParticipant[];
+  /** System events such as renames and membership changes (#672). */
+  activity?: ConversationActivityEvent[];
+  /** Source point for a locally created branch (#664). */
+  branchedFrom?: { conversationId: string; messageId: string };
+}
+
+/** Role of a conversation participant (#671). Unknown backend roles fall back to `member`. */
+export type ConversationParticipantRole = "owner" | "admin" | "member" | "viewer" | "agent";
+
+export interface ConversationParticipant {
+  id: string;
+  displayName: string;
+  role: ConversationParticipantRole;
+  joinedAt?: string;
+}
+
+/** Kind of system event shown in the activity timeline (#672). */
+export type ConversationActivityKind =
+  | "created"
+  | "renamed"
+  | "participant_added"
+  | "participant_removed"
+  | "role_changed";
+
+export interface ConversationActivityEvent {
+  id: string;
+  kind: ConversationActivityKind;
+  timestamp: string;
+  /** Who made the change, when known. */
+  actorName?: string;
+  /** Who the change applies to (membership and role events). */
+  subjectName?: string;
+  /** Previous value: old title or old role. */
+  from?: string;
+  /** New value: new title or new role. */
+  to?: string;
 }
 
 export interface ConversationTag {
@@ -521,6 +607,11 @@ export interface PromptVersion {
 export interface ApiError {
   success: false;
   status: number;
+  message: string;
+}
+
+export interface BackendResponseValidationIssue {
+  path: string;
   message: string;
 }
 
@@ -709,6 +800,10 @@ export interface ModalProps {
   children: React.ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
   className?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  onConfirm?: () => void;
+  danger?: boolean;
 }
 
 export interface CardProps {
@@ -856,6 +951,7 @@ export interface AuditLogsResponse {
     totalPages: number;
   };
   message?: string;
+  status?: number;
 }
 
 export interface AuditLogStats {

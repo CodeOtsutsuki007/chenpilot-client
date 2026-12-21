@@ -6,9 +6,18 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
 import { ChatMessage } from "@/types";
-import { Copy, Check, RefreshCw } from "lucide-react";
-import { AgentMarkdown } from "./AgentMarkdown";
+import { Bookmark, Copy, Check, Columns2, GitBranch, RefreshCw, ThumbsDown, ThumbsUp } from "lucide-react";
+import { CodeBlock } from "./CodeBlock";
 import ExecutionTrace from "./ExecutionTrace";
+import { useAppDispatch } from "@/store";
+import { setMessageFeedback } from "@/store/slices/chatSlice";
+import { submitFeedback } from "@/services/feedbackService";
+import type { MessageFeedback } from "@/types";
+import { MessageTranslation } from "./MessageTranslation";
+import { SourceReferences } from "./SourceReferences";
+import { ContinueResponseNotice } from "./ContinueResponseNotice";
+import { ResponseVersionSwitcher } from "./ResponseVersionSwitcher";
+import { getActiveVersionIndex, getResponseVersions } from "@/utils/responseVersions";
 
 type DataRecord = Record<string, unknown>;
 
@@ -103,6 +112,21 @@ interface AgentMessageProps {
   onReply?: (messageId: string) => void;
   onRegenerate?: () => void;
   canRegenerate?: boolean;
+  /** Whether this response is selected for side-by-side comparison (#675). */
+  selectedForComparison?: boolean;
+  /** Toggle selection for comparison; the Compare action is hidden when omitted (#675). */
+  onToggleCompare?: (messageId: string) => void;
+  /** Continue a truncated reply (#677); the action is hidden when omitted. */
+  onContinue?: (messageId: string) => void;
+  /** This reply is being continued right now (#677). */
+  isContinuing?: boolean;
+  /** Disable continue / version switching while another request runs. */
+  isBusy?: boolean;
+  /** Show another regenerated version of this reply (#678); the switcher is hidden when omitted. */
+  onSelectVersion?: (messageId: string, index: number) => void;
+  isBookmarked?: boolean;
+  onToggleBookmark?: (message: ChatMessage) => void;
+  onBranch?: (messageId: string) => void;
 }
 
 export default function AgentMessage({
@@ -111,8 +135,56 @@ export default function AgentMessage({
   onReply,
   onRegenerate,
   canRegenerate = false,
+  selectedForComparison = false,
+  onToggleCompare,
+  onContinue,
+  isContinuing = false,
+  isBusy = false,
+  onSelectVersion,
+  isBookmarked = false,
+  onToggleBookmark,
+  onBranch,
 }: AgentMessageProps) {
+  const versionCount = getResponseVersions(message).length;
+  const activeVersion = getActiveVersionIndex(message);
   const [copied, setCopied] = useState(false);
+  const [showFeedbackComment, setShowFeedbackComment] = useState(false);
+  const [feedbackComment, setFeedbackComment] = useState("");
+  const dispatch = useAppDispatch();
+
+  const updateFeedback = (feedback: MessageFeedback | null) => {
+    dispatch(setMessageFeedback({ messageId: message.id, feedback }));
+    void submitFeedback(message.id, feedback);
+  };
+
+  const handlePositiveFeedback = () => {
+    const selected = message.metadata?.feedback?.rating === "up";
+    updateFeedback(
+      selected
+        ? null
+        : { rating: "up", submittedAt: new Date().toISOString() },
+    );
+  };
+
+  const handleNegativeFeedback = () => {
+    if (message.metadata?.feedback?.rating === "down") {
+      updateFeedback(null);
+      setShowFeedbackComment(false);
+      setFeedbackComment("");
+      return;
+    }
+    setFeedbackComment("");
+    setShowFeedbackComment(true);
+  };
+
+  const submitNegativeFeedback = () => {
+    updateFeedback({
+      rating: "down",
+      comment: feedbackComment.trim() || undefined,
+      submittedAt: new Date().toISOString(),
+    });
+    setShowFeedbackComment(false);
+  };
 
   // Handle both string and object content
   const renderContent = () => {
@@ -388,8 +460,8 @@ export default function AgentMessage({
   };
 
   return (
-    <div className="text-white text-left group relative">
-      <div className="prose prose-invert prose-lg max-w-none leading-relaxed pr-8">
+    <div className="text-white text-start group relative">
+      <div className="prose prose-invert prose-lg max-w-none leading-relaxed pe-8">
         <ReactMarkdown
           remarkPlugins={[remarkGfm]}
           components={markdownComponents}
@@ -399,33 +471,127 @@ export default function AgentMessage({
         <AgentMarkdown>{renderContent()}</AgentMarkdown>
       </div>
 
+      {/* On-demand translation for replies in another language (#83) */}
+      {typeof message.content === "string" && <MessageTranslation text={message.content} />}
+
       {/* Execution Trace */}
       {message.metadata?.executionTrace && (
         <ExecutionTrace trace={message.metadata.executionTrace} />
       )}
 
+      {/* Backend-provided citations (#674) */}
+      <SourceReferences sources={message.metadata?.sources} />
+
       {message.metadata?.status === "cancelled" && (
         <p className="mt-2 text-xs text-amber-400">cancelled</p>
+      )}
+
+      {/* Backend-reported truncation (#677) */}
+      {onContinue && message.metadata?.truncated && (
+        <ContinueResponseNotice
+          onContinue={() => onContinue(message.id)}
+          isContinuing={isContinuing}
+          disabled={isBusy}
+        />
       )}
 
       <div className="mt-2 flex items-center space-x-3">
         <button
           type="button"
           onClick={handleCopy}
+          aria-label={copied ? "Response copied" : "Copy response"}
+          title={copied ? "Response copied" : "Copy response"}
           className="flex items-center space-x-1 text-xs text-gray-400 hover:text-white"
         >
-          {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+          {copied ? (
+            <Check aria-hidden="true" className="h-3.5 w-3.5" />
+          ) : (
+            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+          )}
           <span>{copied ? "Copied" : "Copy"}</span>
+        </button>
+        {onToggleBookmark && (
+          <button
+            type="button"
+            aria-pressed={isBookmarked}
+            aria-label={isBookmarked ? "Remove saved message" : "Save message"}
+            title={isBookmarked ? "Remove saved message" : "Save message"}
+            onClick={() => onToggleBookmark(message)}
+            className={`flex items-center space-x-1 text-xs hover:text-white ${isBookmarked ? "text-amber-300" : "text-gray-400"}`}
+          >
+            <Bookmark aria-hidden="true" className={`h-3.5 w-3.5 ${isBookmarked ? "fill-current" : ""}`} />
+            <span>{isBookmarked ? "Saved" : "Save"}</span>
+          </button>
+        )}
+        {onBranch && (
+          <button
+            type="button"
+            onClick={() => onBranch(message.id)}
+            aria-label="Branch from this message"
+            title="Branch from this message"
+            className="flex items-center space-x-1 text-xs text-gray-400 hover:text-white"
+          >
+            <GitBranch aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>Branch</span>
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label="Helpful"
+          aria-pressed={message.metadata?.feedback?.rating === "up"}
+          onClick={handlePositiveFeedback}
+          className={`flex items-center space-x-1 text-xs hover:text-white ${
+            message.metadata?.feedback?.rating === "up" ? "text-green-400" : "text-gray-400"
+          }`}
+        >
+          <ThumbsUp aria-hidden="true" className="h-3.5 w-3.5" />
+          <span>Helpful</span>
+        </button>
+        <button
+          type="button"
+          aria-label="Not helpful"
+          aria-pressed={message.metadata?.feedback?.rating === "down"}
+          onClick={handleNegativeFeedback}
+          className={`flex items-center space-x-1 text-xs hover:text-white ${
+            message.metadata?.feedback?.rating === "down" ? "text-red-400" : "text-gray-400"
+          }`}
+        >
+          <ThumbsDown aria-hidden="true" className="h-3.5 w-3.5" />
+          <span>Not helpful</span>
         </button>
         <button
           type="button"
           onClick={onRegenerate}
           disabled={!canRegenerate}
+          aria-label="Regenerate response"
+          title="Regenerate response"
           className="flex items-center space-x-1 text-xs text-gray-400 hover:text-white disabled:opacity-40 disabled:hover:text-gray-400"
         >
-          <RefreshCw className="h-3.5 w-3.5" />
+          <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
           <span>Regenerate</span>
         </button>
+        {onSelectVersion && (
+          <ResponseVersionSwitcher
+            activeIndex={activeVersion}
+            total={versionCount}
+            disabled={isBusy}
+            onSelect={(index) => onSelectVersion(message.id, index)}
+          />
+        )}
+        {onToggleCompare && (
+          <button
+            type="button"
+            aria-pressed={selectedForComparison}
+            aria-label={selectedForComparison ? "Remove from comparison" : "Select to compare"}
+            onClick={() => onToggleCompare(message.id)}
+            className={`flex items-center space-x-1 text-xs hover:text-white ${
+              selectedForComparison ? "text-purple-300" : "text-gray-400"
+            }`}
+          >
+            <Columns2 className="h-3.5 w-3.5" />
+            <span>{selectedForComparison ? "Selected" : "Compare"}</span>
+          </button>
+        )}
         {onReply && message.replyCount ? (
           <button
             type="button"
@@ -438,6 +604,38 @@ export default function AgentMessage({
           </button>
         ) : null}
       </div>
+      {showFeedbackComment && (
+        <form
+          className="mt-3 max-w-sm space-y-2 rounded-lg border border-gray-700 p-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitNegativeFeedback();
+          }}
+        >
+          <label className="block text-xs text-gray-300" htmlFor={`feedback-${message.id}`}>
+            What could be improved? (optional)
+          </label>
+          <textarea
+            id={`feedback-${message.id}`}
+            maxLength={280}
+            value={feedbackComment}
+            onChange={(event) => setFeedbackComment(event.target.value)}
+            className="w-full rounded border border-gray-700 bg-gray-900 p-2 text-sm text-white"
+          />
+          <div className="flex gap-2">
+            <button type="submit" className="text-xs text-blue-300 hover:text-blue-200">
+              Submit feedback
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowFeedbackComment(false)}
+              className="text-xs text-gray-400 hover:text-white"
+            >
+              Dismiss
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

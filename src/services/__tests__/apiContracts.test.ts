@@ -1,6 +1,19 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const { mockAxiosInstance, mockBareAxios } = vi.hoisted(() => {
+  // jsdom under Node 26 does not always expose localStorage; ApiService reads
+  // it at module load time, so stub it before imports are evaluated.
+  const storageValues = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => storageValues.get(key) ?? null,
+      setItem: (key: string, value: string) => void storageValues.set(key, value),
+      removeItem: (key: string) => void storageValues.delete(key),
+      clear: () => storageValues.clear(),
+    },
+  });
+
   const mockAxiosInstance = {
     get: vi.fn(),
     post: vi.fn(),
@@ -28,7 +41,13 @@ const { mockAxiosInstance, mockBareAxios } = vi.hoisted(() => {
       request: { use: vi.fn() },
       response: { use: vi.fn() },
     },
-    isAxiosError: vi.fn((err: unknown) => !!(err && typeof err === 'object' && 'isAxiosError' in err)),
+    isAxiosError: vi.fn((err: unknown) =>
+      !!(
+        err &&
+        typeof err === 'object' &&
+        ('isAxiosError' in err || 'response' in err)
+      ),
+    ),
   };
 
   return { mockAxiosInstance, mockBareAxios };
@@ -39,7 +58,26 @@ vi.mock('axios', () => ({
   ...mockBareAxios,
 }));
 
+vi.mock('../agentService', () => ({
+  default: {
+    isAgentConnected: vi.fn(() => false),
+    queryAgentStreaming: vi.fn(),
+    getStatus: vi.fn(),
+    getCapabilities: vi.fn(),
+    healthCheck: vi.fn(),
+    getTools: vi.fn(),
+    executeTool: vi.fn(),
+    getMemory: vi.fn(),
+    clearMemory: vi.fn(),
+  },
+  classifyAgentError: vi.fn(),
+  isStateChangingQuery: vi.fn(),
+  agentErrorMessage: vi.fn(),
+}));
+
 import { ApiService, requestAccountFunding } from '../api';
+import { tokenRefreshService } from '../tokenRefreshService';
+import { BackendResponseValidationError } from '@/utils/validation';
 import { CreateContactRequest, UpdateContactRequest, Contact, StellarTransaction } from '@/types';
 
 describe('ApiService - Contact & Transaction API Contracts', () => {
@@ -50,6 +88,66 @@ describe('ApiService - Contact & Transaction API Contracts', () => {
     vi.clearAllMocks();
     mockBareAxios.create.mockReturnValue(mockAxiosInstance);
     apiService = new ApiService();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  describe('Authentication response validation', () => {
+    it('rejects malformed login data before accepting its token', async () => {
+      mockAxiosInstance.post.mockResolvedValueOnce({
+        data: {
+          success: true,
+          message: 'Signed in',
+          data: { token: 'unexpected-token' },
+        },
+        status: 200,
+      });
+
+      await expect(apiService.login({
+        email: 'ada@example.test',
+        password: 'Example123!',
+      })).rejects.toThrow('Invalid backend response from POST /auth/login');
+    });
+
+    it('rejects a malformed refresh token before replacing the active token', async () => {
+      mockBareAxios.post.mockResolvedValueOnce({
+        data: { token: '' },
+        status: 200,
+      });
+
+      await expect(apiService.refreshToken()).rejects.toThrow(
+        'Invalid backend response from POST /auth/refresh',
+      );
+    });
+
+    it('clears auth and returns to a safe destination after refresh failure', async () => {
+      const refreshError = new Error('Refresh failed');
+      const dispatch = vi.fn();
+      const currentWindow = {
+        location: { pathname: '/dashboard', search: '?tab=wallet', hash: '', href: '' },
+        localStorage: { removeItem: vi.fn() },
+      };
+      vi.stubGlobal('window', currentWindow);
+      apiService.setStore({ dispatch } as never);
+      vi.spyOn(tokenRefreshService, 'refreshToken').mockRejectedValue(refreshError);
+
+      const onRejected = mockAxiosInstance.interceptors.response.use.mock.calls.at(-1)?.[1] as
+        (error: unknown) => Promise<unknown>;
+      const requestError = {
+        response: { status: 401 },
+        config: { url: '/wallet/balance', headers: {} },
+      };
+
+      await expect(onRejected(requestError)).rejects.toBe(refreshError);
+
+      expect(dispatch).toHaveBeenCalledWith({ type: 'auth/clearAuth' });
+      expect(currentWindow.location.href).toBe(
+        '/auth/login?returnTo=%2Fdashboard%3Ftab%3Dwallet&reason=session-expired',
+      );
+    });
   });
 
   describe('Contact Endpoints Contract', () => {
@@ -77,6 +175,31 @@ describe('ApiService - Contact & Transaction API Contracts', () => {
         expect(mockAxiosInstance.get).toHaveBeenCalledTimes(1);
         expect(mockAxiosInstance.get).toHaveBeenCalledWith('/contacts');
         expect(result).toEqual(responseData);
+      });
+
+      it('passes an AbortSignal to the contacts read when supplied', async () => {
+        const controller = new AbortController();
+        mockAxiosInstance.get.mockResolvedValueOnce({
+          data: { success: true, data: [mockContact] },
+          status: 200,
+        });
+
+        await apiService.getContacts(controller.signal);
+
+        expect(mockAxiosInstance.get).toHaveBeenCalledWith('/contacts', {
+          signal: controller.signal,
+        });
+      });
+
+      it('rejects a malformed contact envelope with a normalized validation error', async () => {
+        mockAxiosInstance.get.mockResolvedValueOnce({
+          data: { success: true, data: [{ id: 'missing-required-fields' }] },
+          status: 200,
+        });
+
+        await expect(apiService.getContacts()).rejects.toThrow(
+          'Invalid backend response from GET /contacts',
+        );
       });
 
       it('handles 404 response with graceful fallback envelope', async () => {
@@ -269,18 +392,64 @@ describe('ApiService - Contact & Transaction API Contracts', () => {
     });
   });
 
+  describe('Balance Endpoint Contract', () => {
+    it('validates the balance envelope before returning it', async () => {
+      mockAxiosInstance.get.mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            hasBalance: true,
+            balance: '12.5',
+            required: '1',
+            nativeBalance: '12.5',
+          },
+        },
+        status: 200,
+      });
+
+      await expect(apiService.getBalance()).resolves.toMatchObject({
+        success: true,
+        data: { balance: '12.5' },
+      });
+
+      mockAxiosInstance.get.mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            hasBalance: true,
+            balance: 'twelve',
+            required: '1',
+            nativeBalance: '12.5',
+          },
+        },
+        status: 200,
+      });
+
+      await expect(apiService.getBalance()).rejects.toThrow(
+        'Invalid backend response from GET /auth/starknet/balance',
+      );
+    });
+  });
+
   describe('Transaction Endpoints Contract', () => {
     const mockTransaction: StellarTransaction = {
       id: 'tx-001',
       hash: 'a1b2c3d4e5f67890123456789abcdef0123456789abcdef0123456789abcdef0',
-      type: 'payment',
-      amount: '50.0000000',
-      assetCode: 'XLM',
-      from: sampleAddress,
-      to: 'GA2C5RFPE6GCKMY3US5PAB6UZLKIGAHWKXX2UROW6MDQKVMJYOCSFJSC',
-      createdAt: '2026-01-01T12:00:00Z',
-      status: 'success',
-      fee: '0.0000100',
+      ledger: 123,
+      created_at: '2026-01-01T12:00:00Z',
+      source_account: sampleAddress,
+      fee_charged: '100',
+      operation_count: 1,
+      successful: true,
+      operations: [{
+        id: 'op-1',
+        type: 'payment',
+        amount: '50.0000000',
+        asset: 'XLM',
+        source_account: sampleAddress,
+        from: sampleAddress,
+        to: 'GA2C5RFPE6GCKMY3US5PAB6UZLKIGAHWKXX2UROW6MDQKVMJYOCSFJSC',
+      }],
     };
 
     describe('getAccountTransactions()', () => {
@@ -299,8 +468,8 @@ describe('ApiService - Contact & Transaction API Contracts', () => {
         const result = await apiService.getAccountTransactions('usr-42');
 
         expect(mockAxiosInstance.get).toHaveBeenCalledTimes(1);
-        expect(mockAxiosInstance.get).toHaveBeenCalledWith('/account/usr-42/transactions', {
-          params: { page: 1, limit: 10 },
+        expect(mockAxiosInstance.get).toHaveBeenCalledWith('/account/transactions', {
+          params: { userId: 'usr-42', page: 1, limit: 10 },
         });
         expect(result).toEqual(responseData);
       });
@@ -319,13 +488,57 @@ describe('ApiService - Contact & Transaction API Contracts', () => {
 
         const result = await apiService.getAccountTransactions('usr-42', 3, 25);
 
-        expect(mockAxiosInstance.get).toHaveBeenCalledWith('/account/usr-42/transactions', {
-          params: { page: 3, limit: 25 },
+        expect(mockAxiosInstance.get).toHaveBeenCalledWith('/account/transactions', {
+          params: { userId: 'usr-42', page: 3, limit: 25 },
         });
         expect(result.data.page).toBe(3);
         expect(result.data.limit).toBe(25);
       });
 
+      it('passes an AbortSignal to the transaction read when supplied', async () => {
+        const controller = new AbortController();
+        mockAxiosInstance.get.mockResolvedValueOnce({
+          data: {
+            success: true,
+            data: { transactions: [], total: 0, page: 1, limit: 10 },
+          },
+          status: 200,
+        });
+
+        await apiService.getAccountTransactions(
+          'usr-42',
+          1,
+          10,
+          controller.signal,
+        );
+
+        expect(mockAxiosInstance.get).toHaveBeenCalledWith(
+          '/account/transactions',
+          {
+            params: { userId: 'usr-42', page: 1, limit: 10 },
+            signal: controller.signal,
+          },
+        );
+      });
+
+      it('rejects malformed transaction pages before returning them', async () => {
+        mockAxiosInstance.get.mockResolvedValueOnce({
+          data: {
+            success: true,
+            data: {
+              transactions: [{ ...mockTransaction, successful: 'yes' }],
+              total: 1,
+              page: 1,
+              limit: 10,
+            },
+          },
+          status: 200,
+        });
+
+        await expect(apiService.getAccountTransactions('usr-42')).rejects.toThrow(
+          'Invalid backend response from GET /account/transactions',
+        );
+      });
       it('handles empty transaction list contract', async () => {
         const responseData = {
           success: true,
@@ -351,6 +564,7 @@ describe('ApiService - Contact & Transaction API Contracts', () => {
             data: { success: false, status: 404, message: 'User account not found' },
           },
         };
+        mockAxiosInstance.get.mockRejectedValueOnce(notFoundError);
         mockAxiosInstance.get.mockRejectedValueOnce(notFoundError);
 
         await expect(apiService.getAccountTransactions('usr-unknown')).rejects.toEqual(notFoundError);
@@ -433,6 +647,62 @@ describe('ApiService - Contact & Transaction API Contracts', () => {
         await expect(requestAccountFunding(sampleAddress, 10, 0, true)).rejects.toThrow(
           'Funding failed: Backend service unavailable and Friendbot fallback failed. Required: 10 XLM, Current: 0 XLM.'
         );
+      });
+    });
+
+    describe('getAutoFundingStats() contract', () => {
+      const endpoint = '/auth/funding/auto-funding-stats';
+
+      it('accepts a valid funding statistics envelope', async () => {
+        const payload = {
+          success: true,
+          data: { totalFunded: 10, totalAccounts: 8, averageAmount: '5.25' },
+        };
+        mockAxiosInstance.get.mockResolvedValueOnce({ data: payload, status: 200 });
+
+        await expect(apiService.getAutoFundingStats()).resolves.toEqual(payload);
+        expect(mockAxiosInstance.get).toHaveBeenCalledWith(endpoint);
+      });
+
+      it('rejects an empty data object instead of treating it as zeroed statistics', async () => {
+        mockAxiosInstance.get.mockResolvedValueOnce({
+          data: { success: true, data: {} },
+          status: 200,
+        });
+
+        await expect(apiService.getAutoFundingStats()).rejects.toBeInstanceOf(
+          BackendResponseValidationError,
+        );
+      });
+
+      it('rejects malformed numeric and amount values at the service boundary', async () => {
+        mockAxiosInstance.get.mockResolvedValueOnce({
+          data: {
+            success: true,
+            data: { totalFunded: '10', totalAccounts: -2, averageAmount: 'NaN' },
+          },
+          status: 200,
+        });
+
+        await expect(apiService.getAutoFundingStats()).rejects.toMatchObject({
+          name: 'BackendResponseValidationError',
+          endpoint: `GET ${endpoint}`,
+        });
+      });
+
+      it('propagates unauthorized responses without fabricating statistics', async () => {
+        const unauthorized = { response: { status: 401 } };
+        mockAxiosInstance.get.mockRejectedValueOnce(unauthorized);
+
+        await expect(apiService.getAutoFundingStats()).rejects.toEqual(unauthorized);
+      });
+
+      it('propagates unavailable backend responses without live network access', async () => {
+        const unavailable = { response: { status: 503 } };
+        mockAxiosInstance.get.mockRejectedValueOnce(unavailable);
+
+        await expect(apiService.getAutoFundingStats()).rejects.toEqual(unavailable);
+        expect(mockAxiosInstance.get).toHaveBeenCalledWith(endpoint);
       });
     });
   });

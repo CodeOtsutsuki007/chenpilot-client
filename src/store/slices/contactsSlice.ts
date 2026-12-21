@@ -59,14 +59,17 @@ const initialState: ContactsState = {
 
 export const getContacts = createAsyncThunk(
   'contacts/getContacts',
-  async (_, { rejectWithValue }) => {
+  async (_, { rejectWithValue, signal }) => {
     try {
-      const response = await apiService.getContacts();
+      const response = await apiService.getContacts(signal);
       if (!response.success) {
         return rejectWithValue(response.message);
       }
       return response.data as Contact[];
     } catch (error: unknown) {
+      if (signal.aborted) {
+        throw error;
+      }
       const message = error instanceof Error ? error.message : 'Failed to load contacts';
       return rejectWithValue(message);
     }
@@ -139,6 +142,7 @@ export const createContact = createAsyncThunk(
       address: contactData.address,
       tokenType: contactData.tokenType,
       note: contactData.note?.trim() || undefined,
+      labels: contactData.labels ?? [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -175,6 +179,7 @@ export const updateContact = createAsyncThunk(
       address: data.address || '0xupdatedaddress',
       tokenType: data.tokenType || 'STRK',
       note: data.note?.trim() || undefined,
+      labels: data.labels ?? [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -332,7 +337,9 @@ const contactsSlice = createSlice({
       })
       .addCase(getContacts.rejected, (state, action) => {
         state.isLoading = false;
-        state.error = action.payload as string;
+        if (!action.meta.aborted) {
+          state.error = action.payload as string;
+        }
       })
 
       // ── createContact ────────────────────────────────────────────────────

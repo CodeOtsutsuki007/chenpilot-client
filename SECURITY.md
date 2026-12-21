@@ -27,6 +27,17 @@ To maintain the security of credentials, API keys, and user assets, all contribu
 1. **`.env` File Handling**:
    - Never commit `.env`, `.env.local`, or any file containing actual secrets to version control.
    - Always use `.env.example` as the canonical template containing safe placeholder values.
+   - All `NEXT_PUBLIC_*` values are compiled into browser JavaScript and are therefore public. Only use this prefix for endpoints, OAuth client IDs, network selection, UI values and feature flags.
+   - Keep credentials and tokens unprefixed and server/CI-only (for example `GITHUB_TOKEN`, `VERCEL_TOKEN`, or `LHCI_GITHUB_APP_TOKEN`). A CI test rejects known secret-bearing names that use `NEXT_PUBLIC_`.
+
+   | Classification | Examples | Handling |
+   | :--- | :--- | :--- |
+   | Public | `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_STELLAR_NETWORK`, `NEXT_PUBLIC_APP_NAME` | Safe for browser bundles; must not contain credentials |
+   | Server-only | `GITHUB_TOKEN`, `VERCEL_TOKEN`, `LHCI_GITHUB_APP_TOKEN` | Never expose to browser code or public build output |
+   | Runtime-only | `NODE_ENV`, `CI`, `E2E_SKIP_WEBSERVER`, `PLAYWRIGHT_TEST_BASE_URL` | Framework/test process configuration; not browser application secrets |
+
+   Public origin variables must be absolute HTTP(S) URLs. Production deployments require HTTPS; local HTTP origins such as `http://localhost:2333` are accepted only outside production. Startup validation rejects credentials, fragments, malformed URLs and unsupported schemes.
+
 2. **Issue-Publishing & Release Tokens**:
    - The automated release and publishing script reads `GITHUB_TOKEN` locally from your un-tracked `.env` or `.env.local`.
    - Never hardcode personal access tokens or API keys into source files or commit histories.
@@ -74,14 +85,20 @@ These are all the keys the client reads or writes. The source of truth is `STORA
 | `auth_token` | localStorage | `services/api.ts`, `store/slices/authSlice.ts` | Until logout, refresh failure or token rejection | ✅ | Credential | Bearer JWT |
 | `user_data` | localStorage | `store/slices/authSlice.ts` | Until logout or refresh failure | ✅ | Personal | Minimized profile: id, name, email, account flags. **No wallet address or public key** (see below) |
 | `session_expiration` | localStorage | `services/sessionService.ts` | Until logout or session end | ✅ | Personal | Expiry timestamp for cross-tab session sync |
+| `trusted_session_labels` | localStorage | `utils/sessionLabels.ts` | Until logout or label removal | ✅ | Personal | User-defined labels keyed by server session id; no additional device metadata |
 | `refresh_token` | localStorage | `services/api.ts` | Legacy: never written, only removed | ✅ | Credential | Refresh tokens are HTTP-only cookies |
 | `chat_history` | localStorage | `store/slices/chatSlice.ts` | Until logout or chat deletion | ✅ | Personal | Messages per conversation; prompts can include wallet addresses and amounts |
+| `chat_last_synced_at` | localStorage | `store/slices/chatSlice.ts` | Until logout | ✅ | Personal | Time live chat data was last received (#289) |
 | `conversations` | localStorage | `store/slices/chatSlice.ts` | Until logout or conversation deletion | ✅ | Personal | Conversation titles and metadata |
 | `messageQueue` | localStorage | `store/slices/chatSlice.ts` | Until sent after reconnecting, or logout | ✅ | Personal | Prompts queued while offline |
 | `chat_drafts` | localStorage | `lib/accountDeletion.ts` | Until logout or account deletion | ✅ | Personal | Unsent chat drafts |
 | `mfa_secret` | localStorage + sessionStorage | `services/auth.service.ts` | Never written; removed defensively when MFA setup is cancelled | ✅ | Credential | Must never hold an MFA secret |
 | `mfa_recovery_codes` | localStorage + sessionStorage | `services/auth.service.ts` | Never written; removed defensively when MFA setup is cancelled | ✅ | Credential | Must never hold MFA recovery codes |
+| `mfa_recovery_acknowledged` | localStorage | `utils/recoveryReadiness.ts` | Until logout or new recovery-code generation | ✅ | Personal | Boolean acknowledgement only; never contains recovery codes |
+| `notification_history` | localStorage | `store/slices/uiSlice.ts` | Until logout or user clear | ✅ | Personal | Non-sensitive notification history metadata (transaction outcomes, agent status events) |
 | `theme` | localStorage | `store/slices/uiSlice.ts`, `ThemeProvider` | Persistent | ❌ | Preference | `light` / `dark` |
+| `language_by_user` | localStorage | `lib/i18n/languagePreference.ts` | Persistent | ❌ | Preference | Map of user id → chosen UI language (#291) |
+| `translation_language` | localStorage | `store/slices/uiSlice.ts` | Persistent | ❌ | Preference | Language messages are translated into (#83) |
 | `language` | localStorage | `store/slices/uiSlice.ts`, `lib/i18n` | Persistent | ❌ | Preference | UI language code |
 | *(all keys)* | sessionStorage | none currently | Tab | ✅ (`sessionStorage.clear()`) | — | — |
 
