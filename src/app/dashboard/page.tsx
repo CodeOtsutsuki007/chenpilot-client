@@ -27,6 +27,7 @@ import toast from 'react-hot-toast';
 import apiService from '@/services/api';
 import { PromptVersion, PromptVersionRecord } from '@/types';
 import { formatAddress, formatTokenAmount } from '@/utils/format';
+import { LinkedAccountManager } from '@/components/wallet/LinkedAccountManager';
 
 const DEFAULT_TEST_INPUT = 'Help a user move idle USDC into the highest-yield low-risk strategy.';
 const DEFAULT_VARIABLES = JSON.stringify(
@@ -288,6 +289,16 @@ export default function DashboardPage() {
     <ChatLayout>
       <div className="h-full overflow-auto bg-[#060816] text-white">
 
+
+            <Card>
+              <LinkedAccountManager
+                currentAddress={status?.address ?? status?.publicKey ?? user?.address ?? null}
+                currentBalance={balance?.balance ?? null}
+                currentDeployed={Boolean(status?.isDeployed ?? user?.isDeployed)}
+                currentFunded={Boolean(status?.isFunded ?? user?.isFunded)}
+                activityCount={transactions.transactions.length}
+              />
+            </Card>
 
             <Card title="Wallet balance" subtitle="Current account balance">
               <div className="flex items-center gap-3">
