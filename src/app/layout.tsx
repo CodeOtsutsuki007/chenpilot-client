@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Manrope } from "next/font/google";
+import { Inter, Manrope } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/providers/Providers";
 import { OfflineServiceWorker } from "@/components/providers/OfflineServiceWorker";
@@ -8,6 +8,7 @@ import { LANGUAGE_INIT_SCRIPT } from "@/lib/i18n/languagePreference";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 const inter = Inter({ subsets: ['latin'] });
+const manrope = Manrope({ subsets: ['latin'], variable: '--font-manrope' });
 
 export const metadata: Metadata = {
   title: 'Chenpilot Client',
