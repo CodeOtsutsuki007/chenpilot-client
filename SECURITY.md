@@ -96,6 +96,9 @@ These are all the keys the client reads or writes. The source of truth is `STORA
 | `mfa_recovery_codes` | localStorage + sessionStorage | `services/auth.service.ts` | Never written; removed defensively when MFA setup is cancelled | ✅ | Credential | Must never hold MFA recovery codes |
 | `mfa_recovery_acknowledged` | localStorage | `utils/recoveryReadiness.ts` | Until logout or new recovery-code generation | ✅ | Personal | Boolean acknowledgement only; never contains recovery codes |
 | `notification_history` | localStorage | `store/slices/uiSlice.ts` | Until logout or user clear | ✅ | Personal | Non-sensitive notification history metadata (transaction outcomes, agent status events) |
+| `asset_metadata_snapshots` | localStorage | `utils/assetMetadata.ts` | Persistent until refresh or manual removal | ❌ | Preference | Asset issuer/code metadata refresh timestamps and optional display names |
+| `asset_user_groups` | localStorage | `utils/assetGrouping.ts` | Persistent | ❌ | Preference | User-selected asset category labels keyed by asset code and issuer |
+| `hidden-wallet-assets` | localStorage | `components/dashboard/TrustlinesPanel.tsx` | Persistent | ❌ | Preference | JSON list of wallet asset identifiers hidden from summaries |
 | `theme` | localStorage | `store/slices/uiSlice.ts`, `ThemeProvider` | Persistent | ❌ | Preference | `light` / `dark` |
 | `language_by_user` | localStorage | `lib/i18n/languagePreference.ts` | Persistent | ❌ | Preference | Map of user id → chosen UI language (#291) |
 | `translation_language` | localStorage | `store/slices/uiSlice.ts` | Persistent | ❌ | Preference | Language messages are translated into (#83) |

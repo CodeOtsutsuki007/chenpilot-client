@@ -117,6 +117,19 @@ describe('TrustlinesPanel Component', () => {
     expect(screen.getByText('Remove')).toBeDefined();
   });
 
+  it('shows an asset details view and explicit metadata freshness', async () => {
+    const store = createTestStore({
+      trustlines: [{ assetCode: 'USDC', assetIssuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN', balance: '250.75', limit: '1000000' }],
+    });
+    render(<Provider store={store}><TrustlinesPanel /></Provider>);
+
+    fireEvent.click(screen.getByRole('button', { name: 'View USDC asset details' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('USDC asset details');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Stellar');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Metadata freshness');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Never refreshed');
+  });
+
   it('populates form inputs when clicking a preset badge', () => {
     const store = createTestStore();
     render(

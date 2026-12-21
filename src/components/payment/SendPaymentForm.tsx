@@ -30,6 +30,7 @@ import { cn } from '@/utils/cn';
 import toast from 'react-hot-toast';
 import { getStoredLanguage, t as translateMessage, translateValidation, type Language } from '@/lib/i18n/i18n';
 import { LiveAnnouncer, SILENT_TOAST, type Announcement } from '@/components/ui/LiveAnnouncer';
+import { parseStellarPaymentUri } from '@/utils/paymentUri';
 import {
   Contact,
   ContactMemoType,
@@ -81,6 +82,8 @@ interface SendPaymentFormProps {
   senderAddress?: string;
   /** Optional contact id to preselect once contacts have loaded. */
   initialContactId?: string;
+  /** SEP-7/Stellar payment URI to parse into an editable draft. */
+  initialPaymentUri?: string;
 }
 
 export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
@@ -92,6 +95,7 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
   defaultTokenType = 'XLM',
   senderAddress,
   initialContactId,
+  initialPaymentUri,
 }) => {
   const language = getStoredLanguage() as Language;
   const t = (path: string) => translateMessage(language, path);
@@ -113,6 +117,8 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [statusCheckMessage, setStatusCheckMessage] = useState<string | null>(null);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
+  const [paymentUriValue, setPaymentUriValue] = useState(initialPaymentUri ?? "");
+  const [paymentUriNotice, setPaymentUriNotice] = useState<string | null>(null);
 
   // Offline draft retention: set when a submission could not reach the service,
   // or when connectivity returns while a draft is still filled in.
@@ -182,6 +188,36 @@ useEffect(() => {
       setValue('memoType', 'none');
     }
   };
+  const applyPaymentUri = (value: string) => {
+    const parsed = parseStellarPaymentUri(value);
+    if (!parsed.ok) {
+      const messages: Record<string, string> = {
+        unsupported_scheme: "Only supported stellar: payment links can be imported.",
+        missing_destination: "The payment link is missing a Stellar destination.",
+        invalid_amount: "The payment link contains an invalid amount.",
+        unsupported_asset: "The asset in this payment link is not supported.",
+        unsupported_memo: "The payment link uses an unsupported memo type.",
+        invalid_memo: "The memo in this payment link is invalid.",
+      };
+      setPaymentUriNotice(messages[parsed.reason]);
+      return;
+    }
+
+    setValue("recipientAddress", parsed.draft.recipientAddress);
+    setValue("amount", parsed.draft.amount ?? "");
+    setValue("tokenType", parsed.draft.tokenType);
+    setValue("memoType", parsed.draft.memoType ?? "none");
+    setValue("memo", parsed.draft.memo ?? "");
+    handleRecipientChange(parsed.draft.recipientAddress);
+    setPaymentUriNotice("Payment link parsed. Review the draft before sending.");
+  };
+
+  useEffect(() => {
+    if (initialPaymentUri) applyPaymentUri(initialPaymentUri);
+    // Apply only once when the route supplies a payment URI.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPaymentUri]);
+
   // Preselect contact when initialContactId is provided and contacts are loaded
   useEffect(() => {
     if (!initialContactId || contacts.length === 0 || selectedContact) return;
@@ -465,7 +501,26 @@ useEffect(() => {
       <LiveAnnouncer announcement={announcement} />
 
       {/* Contact Selection */}
-      <Card className="p-4">
+      <Card className="p-4 space-y-3">
+        <div>
+          <label htmlFor="payment-uri" className="mb-2 block text-sm font-medium text-gray-300">Import a Stellar payment link</label>
+          <div className="flex gap-2">
+            <Input
+              id="payment-uri"
+              value={paymentUriValue}
+              onChange={(event) => setPaymentUriValue(event.target.value)}
+              placeholder="stellar:..."
+              className="min-w-0 flex-1 font-mono text-sm"
+              helperText="Supported: stellar: addresses with amount, asset, and memo fields. Nothing is sent automatically."
+            />
+            <Button type="button" variant="secondary" onClick={() => applyPaymentUri(paymentUriValue)}>Parse draft</Button>
+          </div>
+          {paymentUriNotice && (
+            <p role="status" className={`mt-2 text-xs ${paymentUriNotice.startsWith('Payment link parsed') ? 'text-emerald-300' : 'text-amber-300'}`}>
+              {paymentUriNotice}
+            </p>
+          )}
+        </div>
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-semibold text-white">Recipient</h3>
           <Button
