@@ -975,6 +975,8 @@ export interface SendPaymentRequest {
   memoType?: "none" | "text" | "id" | "hash";
   recipientContactId?: string;
   idempotencyKey?: string;
+  fee?: string;
+  feeSource?: "estimated" | "confirmed";
 }
 
 export interface PaymentSubmissionResult {

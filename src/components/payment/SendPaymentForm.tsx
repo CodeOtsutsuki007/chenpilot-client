@@ -31,6 +31,7 @@ import toast from 'react-hot-toast';
 import { getStoredLanguage, t as translateMessage, translateValidation, type Language } from '@/lib/i18n/i18n';
 import { LiveAnnouncer, SILENT_TOAST, type Announcement } from '@/components/ui/LiveAnnouncer';
 import { parseStellarPaymentUri } from '@/utils/paymentUri';
+import { getStellarNetwork } from '@/config/stellarNetwork';
 import {
   Contact,
   ContactMemoType,
@@ -48,8 +49,6 @@ function normalizeAddress(address?: string | null): string {
 }
 
 /** Max lengths mirror the Stellar memo limits enforced by the schema. */
-type PaymentPhase = 'editing' | 'review';
-
 const MEMO_MAX_LENGTH: Record<Exclude<ContactMemoType, 'none'>, number> = {
   text: 28,
   id: 20,
@@ -70,6 +69,8 @@ interface SendPaymentFormProps {
   ) => Promise<PaymentSubmissionResult | void>;
   /** Poll the backend for the outcome of a payment whose result was uncertain. */
   onCheckStatus?: (idempotencyKey: string) => Promise<PaymentStatusResult>;
+  /** Refresh the authoritative account balance after confirmed payment confirmation. */
+  onBalanceRefresh?: () => Promise<void> | void;
   contacts: Array<Contact | ContactSelection>;
   isLoading?: boolean;
   /** When false the form keeps the draft but blocks submission. Defaults to online. */
@@ -89,6 +90,7 @@ interface SendPaymentFormProps {
 export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
   onSubmit,
   onCheckStatus,
+  onBalanceRefresh,
   contacts,
   isLoading = false,
   isOnline = true,
@@ -116,6 +118,7 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
   const [paymentResult, setPaymentResult] = useState<PaymentSubmissionResult | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [statusCheckMessage, setStatusCheckMessage] = useState<string | null>(null);
+  const [balanceRefreshError, setBalanceRefreshError] = useState<string | null>(null);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
   const [paymentUriValue, setPaymentUriValue] = useState(initialPaymentUri ?? "");
   const [paymentUriNotice, setPaymentUriNotice] = useState<string | null>(null);
@@ -157,7 +160,6 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
   const watchedRecipient = watch('recipientAddress');
   const watchedAmount = watch('amount');
   const hasPaymentDraft = Boolean(watchedRecipient?.trim() || watchedAmount);
-  const selectionSummary = `${watchedAmount || 'No amount'} ${watchedToken || defaultTokenType} payment to ${watchedRecipient || 'no recipient'}`;
 
 useEffect(() => {
     if (!isOnline) {
@@ -268,17 +270,6 @@ useEffect(() => {
     if (nextType === 'none') setValue('memo', '');
   };
 
-  const handleMemoTypeChange = (value: string) => {
-    if (value === 'none') {
-      setValue('memo', '');
-      setValue('memoType', 'none');
-      clearErrors(['memo', 'memoType']);
-    } else {
-      setValue('memoType', value as SendPaymentRequest['memoType']);
-      void trigger();
-    }
-  };
-
   /** Strip empty memo values; 'none' is kept so the reviewed payload matches what was shown. */
   const sanitizePaymentData = (data: SendPaymentRequest): SendPaymentRequest => {
     const memoType = data.memoType;
@@ -324,8 +315,6 @@ useEffect(() => {
     setQuoteNetwork(network);
     setQuoteSecondsRemaining(5 * 60);
     setContextChanged(false);
-      return;
-    }
     setReviewPayment(sanitizePaymentData(data));
     setIdempotencyKey(createPaymentIdempotencyKey());
     setPaymentError(null);
@@ -365,22 +354,23 @@ useEffect(() => {
     setContextChanged(changed);
   }, [paymentPhase, quoteNetwork, quoteAccount, senderAddress]);
 
-  const confirmPayment = async () => {
-    if (!reviewPayment || !idempotencyKey) return;
-    if (quoteExpiresAt && Date.parse(quoteExpiresAt) <= Date.now()) {
-      setPaymentError('This payment quote has expired. Return to edit and create a fresh review.');
-      return;
+  const refreshBalanceAfterConfirmation = async () => {
+    if (!onBalanceRefresh) return;
+    try {
+      await onBalanceRefresh();
+      setBalanceRefreshError(null);
+    } catch {
+      setBalanceRefreshError("Payment confirmed, but the account balance could not be refreshed.");
     }
-    if (contextChanged) {
-      setPaymentError('The network or wallet account changed. Return to edit and review the payment again.');
-      return;
-    }
+  };
+
   const applySubmissionResult = (result: PaymentSubmissionResult | void) => {
     if (!result) {
       // Legacy callers resolve void; treat a resolved submission as confirmed by the caller.
       setPaymentResult({ status: 'confirmed' });
       setPaymentPhase('success');
       setAnnouncement({ text: 'Payment sent.', tone: 'polite' });
+      void refreshBalanceAfterConfirmation();
       return;
     }
     setPaymentResult(result);
@@ -394,6 +384,7 @@ useEffect(() => {
     } else {
       setPaymentPhase('success');
       setAnnouncement({ text: 'Payment confirmed.', tone: 'polite' });
+      void refreshBalanceAfterConfirmation();
     }
   };
 
@@ -405,23 +396,10 @@ useEffect(() => {
     setStatusCheckMessage(null);
     setAnnouncement({ text: 'Sending payment…', tone: 'polite' });
     try {
-      const result = await onSubmit(reviewPayment, idempotencyKey);
-      if (result && isPaymentOutcomeUnknown(result.status)) {
-        setStatusCheckMessage('Submission outcome is uncertain. Check status before retrying.');
-        setRetryAvailable(true);
-      } else {
-        setPaymentResult(result ?? null);
-        setPaymentPhase('editing');
-        setReviewPayment(null);
-        setIdempotencyKey(null);
-      }
-    } catch (error: unknown) {
-      setPaymentError(error instanceof Error ? error.message : 'Payment could not be submitted.');
       const result = await onSubmit(payment, key);
       applySubmissionResult(result);
     } catch (error: unknown) {
       if (isPaymentOutcomeUnknown(error) || error instanceof PaymentOutcomeUnknownError) {
-        // The request may have reached the service — never claim it failed.
         setPaymentPhase('uncertain');
         setPaymentError(
           error instanceof Error
@@ -436,15 +414,21 @@ useEffect(() => {
         setPaymentPhase('failed');
         setAnnouncement({ text: `Payment failed: ${message}`, tone: 'assertive' });
         toast.error(message, SILENT_TOAST);
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          setRetryAvailable(true);
-        }
+        if (typeof navigator !== 'undefined' && !navigator.onLine) setRetryAvailable(true);
       }
     }
   };
 
   const confirmPayment = () => {
     if (!reviewPayment || !idempotencyKey) return;
+    if (quoteExpiresAt && Date.parse(quoteExpiresAt) <= Date.now()) {
+      setPaymentError('This payment quote has expired. Return to edit and create a fresh review.');
+      return;
+    }
+    if (contextChanged) {
+      setPaymentError('The network or wallet account changed. Return to edit and review the payment again.');
+      return;
+    }
     return executePayment(reviewPayment, idempotencyKey);
   };
 
@@ -465,6 +449,7 @@ useEffect(() => {
       if (status.status === 'confirmed' || status.status === 'submitted' || status.status === 'pending') {
         setPaymentResult({ status: status.status === 'pending' ? 'pending' : status.status, transactionHash: status.transactionHash, transactionId: status.transactionId, message: status.message });
         setPaymentPhase(status.status === 'confirmed' ? 'success' : 'submitting');
+        if (status.status === 'confirmed') void refreshBalanceAfterConfirmation();
         setAnnouncement({ text: `Payment status: ${status.status}.`, tone: 'polite' });
       } else if (status.status === 'failed') {
         setPaymentError(status.message || 'The payment failed.');
@@ -821,7 +806,7 @@ useEffect(() => {
                 aria-label="Memo type"
                 {...register('memoType')}
                 value={watchedMemoType ?? 'none'}
-                onChange={(e) => handleMemoTypeChange(e.target.value)}
+                onChange={handleMemoTypeChange}
                 className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="none">No Memo</option>
@@ -954,6 +939,7 @@ useEffect(() => {
                 The network or wallet account changed. Return to edit and review the payment again.
               </p>
             )}
+            {balanceRefreshError && <p role="alert" className="text-sm text-amber-300">{balanceRefreshError}</p>}
             {paymentError && <p role="alert" className="text-sm text-red-300">{paymentError}</p>}
 
             {!reviewPayment.fee || !reviewPayment.feeSource ? (

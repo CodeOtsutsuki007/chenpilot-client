@@ -110,7 +110,8 @@ describe('#344 — SendPaymentForm Component & Conditional Memo UI', () => {
   });
 
   it('validates and submits payment when valid data is provided', async () => {
-    render(<SendPaymentForm onSubmit={mockOnSubmit} contacts={sampleContacts} />);
+    const refreshBalance = vi.fn().mockResolvedValue(undefined);
+    render(<SendPaymentForm onSubmit={mockOnSubmit} onBalanceRefresh={refreshBalance} contacts={sampleContacts} />);
 
     const addressInput = screen.getByLabelText(/Recipient Address/i);
     const amountInput = screen.getByLabelText(/Amount/i);
@@ -132,6 +133,7 @@ describe('#344 — SendPaymentForm Component & Conditional Memo UI', () => {
     fireEvent.click(confirmButton);
 
     await waitFor(() => {
+      expect(refreshBalance).toHaveBeenCalledTimes(1);
       expect(mockOnSubmit).toHaveBeenCalledWith(
         expect.objectContaining({
           recipientAddress: validAddress,
@@ -143,6 +145,19 @@ describe('#344 — SendPaymentForm Component & Conditional Memo UI', () => {
         expect.any(String)
       );
     });
+  });
+
+  it('keeps a confirmed payment separate from a balance refresh failure', async () => {
+    const refreshBalance = vi.fn().mockRejectedValue(new Error("balance unavailable"));
+    render(<SendPaymentForm onSubmit={mockOnSubmit} onBalanceRefresh={refreshBalance} contacts={sampleContacts} />);
+
+    fireEvent.change(screen.getByLabelText(/Recipient Address/i), { target: { value: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } });
+    fireEvent.change(screen.getByLabelText(/Amount/i), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: /Review Payment|Send Payment/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Confirm and send/i }));
+
+    expect(await screen.findByText(/Payment confirmed|Payment sent/i)).toBeInTheDocument();
+    expect(await screen.findByText(/balance could not be refreshed/i)).toBeInTheDocument();
   });
 
   it('shows validation errors when invalid amount and malformed memo are submitted', async () => {

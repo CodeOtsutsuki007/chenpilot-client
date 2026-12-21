@@ -57,6 +57,13 @@ import {
 } from "@/utils/retryUtils";
 import { horizonFetch } from "@/utils/horizonFetch";
 import { buildPaymentIdempotencyKey } from "@/utils/paymentIdempotency";
+import { ApiClient, apiClient } from "./api/client";
+import { AuthApi } from "./api/auth";
+import { WalletApi } from "./api/wallet";
+import { ChatApi } from "./api/chat";
+import { ContactsApi } from "./api/contacts";
+import { LiquidityApi } from "./api/liquidity";
+import { AuditApi } from "./api/audit";
 
 import {
   PaymentOutcomeUnknownError,
@@ -316,7 +323,22 @@ interface PaymentRequestConfig extends AxiosRequestConfig {
  * chat, contacts, liquidity, audit) while retaining a single configured Axios client.
  */
 export class ApiService {
+  private readonly client: ApiClient;
+  private readonly auth: AuthApi;
+  private readonly wallet: WalletApi;
+  private readonly chat: ChatApi;
+  private readonly contacts: ContactsApi;
+  private readonly liquidity: LiquidityApi;
+  private readonly audit: AuditApi;
 
+  constructor(client: ApiClient = apiClient) {
+    this.client = client;
+    this.auth = new AuthApi(client);
+    this.wallet = new WalletApi(client);
+    this.chat = new ChatApi(client);
+    this.contacts = new ContactsApi(client);
+    this.liquidity = new LiquidityApi(client);
+    this.audit = new AuditApi(client);
   }
 
   setStore(store: MinimalStore): void {
@@ -615,6 +637,26 @@ export class ApiService {
     data: MfaVerifyRequest,
   ): Promise<ApiResponse<MfaVerifyData>> {
     return this.auth.verifyMfaEnrollment(data);
+  }
+
+  async getPasskeyRegistrationOptions(email: string): Promise<ApiResponse<Record<string, unknown>>> {
+    const response = await this.api.post<ApiResponse<Record<string, unknown>>>("/auth/passkeys/register/options", { email });
+    return response.data;
+  }
+
+  async verifyPasskeyRegistration(email: string, credential: Record<string, unknown>): Promise<ApiResponse<{ registered: boolean }>> {
+    const response = await this.api.post<ApiResponse<{ registered: boolean }>>("/auth/passkeys/register/verify", { email, credential });
+    return response.data;
+  }
+
+  async getPasskeyAuthenticationOptions(email?: string): Promise<ApiResponse<Record<string, unknown>>> {
+    const response = await this.api.post<ApiResponse<Record<string, unknown>>>("/auth/passkeys/authenticate/options", email ? { email } : {});
+    return response.data;
+  }
+
+  async verifyPasskeyAuthentication(credential: Record<string, unknown>, email?: string): Promise<ApiResponse<LoginResponse["data"]>> {
+    const response = await this.api.post<ApiResponse<LoginResponse>>("/auth/passkeys/authenticate/verify", { credential, ...(email ? { email } : {}) });
+    return response.data;
   }
 
 

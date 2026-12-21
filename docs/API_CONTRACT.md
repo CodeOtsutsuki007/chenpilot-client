@@ -480,6 +480,19 @@ Protected settings actions include password changes, MFA changes, and device man
 - Storage & Security: The client **never** persists MFA secrets, temporary OTP codes, or recovery codes in `localStorage` or `sessionStorage`. All sensitive values reside in volatile React state and are cleared on component unmount, cancellation, or flow completion.
 - Blockers: Production MFA cannot be marked enabled for accounts until the backend implements and confirms the `/auth/mfa/enroll` and `/auth/mfa/verify` routes.
 
+### Passkey Authentication (Proposed)
+
+Passkey support is browser-gated (`window.PublicKeyCredential` plus `navigator.credentials.create/get`) and requires HTTPS or `localhost`. The backend owns enrollment and authentication challenges, credential-to-user binding, origin/RP-ID validation, signature verification, and replay protection. The client never stores private-key or authenticator secret material.
+
+| Operation | Proposed endpoint | Client behavior |
+| --- | --- | --- |
+| Registration challenge | `POST /auth/passkeys/register/options` `{ email }` | Requests server challenge/options; creates a resident credential when supported. |
+| Registration verify | `POST /auth/passkeys/register/verify` `{ email, credential }` | Verifies the serialized public-key credential and only reports success after backend confirmation. |
+| Authentication challenge | `POST /auth/passkeys/authenticate/options` `{ email? }` | Requests discoverable or account-scoped authentication options. |
+| Authentication verify | `POST /auth/passkeys/authenticate/verify` `{ email?, credential }` | Verifies the assertion; a supported response supplies the existing login `user` and `token` session shape. |
+
+A 404/501 or unsupported browser falls back to password and Google sign-in. Registration is optional after account creation.
+
 ### Data Export Fallbacks
 
 `exportUserData()` tries these paths in order, moving to the next only on HTTP 404. Each successful response is consumed as a binary `Blob`, not JSON. The method accepts `{ onProgress, signal }` options: `onProgress` receives `{ loaded, total, percent }` download progress (percent is omitted when the total size is unknown) and `signal` aborts the in-flight request so the settings UI can offer cancellation. It resolves to `{ blob, fileName, mimeType }`: `fileName` is parsed from the response `Content-Disposition` header and sanitized (path separators, traversal and malformed headers fall back to `chenpilot-account-export.json`), and `mimeType` comes from the response `Content-Type` (falling back to `application/octet-stream` when absent or malformed).

@@ -1,6 +1,8 @@
 import apiService, { singleFlight } from './api';
 import type { ApiResponse } from '@/types';
 import { translateNotification, type Language } from '@/lib/i18n/i18n';
+import { createPasskeyCredential, getPasskeyCredential, serializePasskeyCredential, type PasskeyChallengeOptions } from '@/utils/passkey';
+import type { LoginResponse } from '@/types';
 
 const REAUTHENTICATION_WINDOW_MS = 5 * 60 * 1000;
 
@@ -482,6 +484,32 @@ class AuthService {
         supported: false,
       };
     }
+  }
+
+  async registerPasskey(email: string): Promise<{ registered: boolean }> {
+    const optionsResponse = await apiService.getPasskeyRegistrationOptions(email);
+    if (!optionsResponse.success || !optionsResponse.data) {
+      throw new Error(optionsResponse.message || 'Passkey registration is not supported by this account.');
+    }
+    const credential = await createPasskeyCredential(optionsResponse.data as PasskeyChallengeOptions);
+    const verifyResponse = await apiService.verifyPasskeyRegistration(email, serializePasskeyCredential(credential));
+    if (!verifyResponse.success || !verifyResponse.data?.registered) {
+      throw new Error(verifyResponse.message || 'The server could not register this passkey.');
+    }
+    return { registered: true };
+  }
+
+  async authenticateWithPasskey(email?: string): Promise<LoginResponse["data"]> {
+    const optionsResponse = await apiService.getPasskeyAuthenticationOptions(email);
+    if (!optionsResponse.success || !optionsResponse.data) {
+      throw new Error(optionsResponse.message || 'Passkey sign-in is not supported by this account.');
+    }
+    const credential = await getPasskeyCredential(optionsResponse.data as PasskeyChallengeOptions);
+    const verifyResponse = await apiService.verifyPasskeyAuthentication(serializePasskeyCredential(credential), email);
+    if (!verifyResponse.success || !verifyResponse.data) {
+      throw new Error(verifyResponse.message || 'Passkey sign-in was not accepted.');
+    }
+    return verifyResponse.data;
   }
 
   /**
