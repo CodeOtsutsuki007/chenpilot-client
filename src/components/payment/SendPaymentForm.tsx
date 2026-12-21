@@ -143,7 +143,7 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
   const watchedAmount = watch('amount');
   const hasPaymentDraft = Boolean(watchedRecipient?.trim() || watchedAmount);
 
-  useEffect(() => {
+useEffect(() => {
     if (!isOnline) {
       wasOfflineRef.current = true;
       return;
@@ -153,6 +153,15 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
     }
     wasOfflineRef.current = false;
   }, [isOnline, hasPaymentDraft]);
+
+  const memoTypeRegistration = register('memoType');
+  const handleMemoTypeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    memoTypeRegistration.onChange(e);
+    const val = e.target.value;
+    if (val === 'none') {
+      setValue('memo', '');
+    }
+  };
 
   const applyContactSelection = (contact: ContactSelection) => {
     setSelectedContact(contact);
@@ -170,7 +179,6 @@ export const SendPaymentForm: React.FC<SendPaymentFormProps> = ({
       setValue('memoType', 'none');
     }
   };
-
   // Preselect contact when initialContactId is provided and contacts are loaded
   useEffect(() => {
     if (!initialContactId || contacts.length === 0 || selectedContact) return;
